@@ -2,17 +2,18 @@
 
 一个基于 React + Node.js/Express 的本地 Web SQL 查询工具，支持 MySQL / Hive 数据源浏览、SQL 编辑与执行、结果表格展示，并可接入本地 Ollama 模型辅助生成 SQL。
 
-> 当前项目以本地开发 / 内部工具为主：连接参数、端口等配置以硬编码为主，查询任务和部分业务数据保存在内存中，登录与权限为模拟实现。使用前请先阅读「配置说明」和「已知限制」。
+> 当前项目以本地开发 / 内部工具为主：连接参数、端口等配置以硬编码为主，查询任务和部分业务数据保存在内存中；登录使用演示账号与内存 token，权限仍为模拟实现。使用前请先阅读「配置说明」和「已知限制」。
 
 ## 功能特性
 
 - **多数据源**：顶部切换 `MySQL` / `Hive`，默认数据源为 `mysql`；切换数据源时会重置为对应的默认 SQL。
-- **可调整布局**：左侧数据源面板默认显示、AI 助手面板默认隐藏；两者均可通过顶部按钮收起/展开，并支持拖拽调整宽度。面板隐藏后，查询与结果区自动扩展填充空间。
+- **用户登录**：提供登录 / 退出界面与接口，使用内存 token 鉴权；主页面右上角展示当前用户、角色和在线状态。
+- **可调整布局**：左侧数据源面板默认显示、AI 助手面板默认隐藏；两者均可通过顶部按钮收起/展开，并支持拖拽调整宽度。SQL 编辑器与结果区之间也有可拖动分隔条，可调整两者高度。面板隐藏后，查询与结果区自动扩展填充空间。
 - **元数据浏览**：左侧资源树一次性加载全部库、表、字段（带 5 分钟缓存）；双击表名自动生成带别名的 `SELECT` 语句，并将该表加入 AI 关注表列表。
 - **查询工作区多标签页**：中间区域以 Tab 组织「SQL 编辑器 + 查询结果」，支持新建、切换和关闭多个查询工作区；每个工作区保留独立的 SQL、结果 Tab 与选中状态。
 - **SQL 编辑器**：基于 Ace Editor（MySQL 语法高亮、xcode 主题），支持选中语句 / 光标所在语句执行、`Ctrl+Enter`（macOS 为 `Command+Enter`）执行或停止、SQL 格式化、库表字段与关键字补全。
 - **结果展示**：结果区采用多 Tab 模式，每次执行语句都会新增一个结果 Tab；基于 AG Grid，支持排序、过滤和分页（每页 10 行）；后端提供查询结果 CSV 导出接口。
-- **AI 助手**：右侧内嵌面板接入 Ollama，默认隐藏，展开后可与查询区同时操作；支持模型选择、多轮对话、把关注表的字段结构写入上下文、双击回答中的 SQL 代码块插入到编辑器；语音输入依赖浏览器 Web Speech API（建议使用 Chrome / Edge）。
+- **AI 助手**：右侧内嵌面板接入 Ollama，默认隐藏，展开后可与查询区同时操作；支持模型选择、多轮对话、FIFO 任务队列（提交后可继续下达命令，后端依次执行并返回）、把关注表的字段结构写入上下文、双击回答中的 SQL 代码块插入到编辑器；语音输入依赖浏览器 Web Speech API（建议使用 Chrome / Edge）。
 - **页面**：`/` 为查询工作台，`/history` 为查询历史占位页。
 
 ## 技术栈
@@ -51,6 +52,7 @@ dot/
 │   │   ├── table.js                # 库 / 表 / 字段元数据
 │   │   ├── query.js                # 提交、轮询、停止、导出
 │   │   ├── ollama.js               # AI 模型列表与生成
+│   │   ├── auth.js                 # 登录、当前用户与退出
 │   │   ├── file.js                 # 模拟 SQL 收藏
 │   │   ├── user.js                 # 模拟用户信息
 │   │   └── engineRole.js           # 模拟引擎角色
@@ -67,6 +69,7 @@ dot/
 │   │   │   ├── SQLEditor.jsx       # SQL 编辑器、执行、格式化、补全
 │   │   │   ├── ResultTable.jsx     # AG Grid 结果表
 │   │   │   └── AIAssistant.jsx     # Ollama 对话与语音输入
+│   │   ├── pages/Login.jsx         # 登录页
 │   │   ├── pages/History.jsx       # 历史页占位
 │   │   ├── services/api.js         # axios 封装
 │   │   ├── constants/defaultSql.js # 各数据源默认 SQL
@@ -121,7 +124,7 @@ npm install
 npm start
 ```
 
-前端运行在 <http://localhost:3000>。浏览器打开该地址即可使用。
+前端运行在 <http://localhost:3000>。首次访问会跳转到 `/login`，可使用演示账号 `admin`、`testuser`、`viewer`（密码均为 `123456`）登录。右上角显示当前用户、角色与在线状态，并可退出登录。
 
 ![SQL 查询平台界面](dot.bmp)
 
@@ -160,7 +163,7 @@ npm run build
    - `Ctrl+Enter` / `Command+Enter`：执行；运行中再次按下则调用停止接口。
 4. 点击「格式化」可使用 `sql-formatter` 格式化 SQL。
 5. 点击中间区域右上角的 `+` 可新建查询工作区 Tab，每个 Tab 内都有独立的 SQL 编辑器和结果区。每次执行会在当前工作区的结果区新增一个结果 Tab，点击可切换查看，点击关闭按钮可移除；当前结果在 AG Grid 中展示，支持排序、过滤和分页。
-6. 点击顶部「AI 助手」展开右侧面板，选择 Ollama 模型后对话；双击回答中的 SQL 代码块可插入到当前编辑器。
+6. 点击顶部「AI 助手」展开右侧面板，选择 Ollama 模型后对话；提交任务后可继续输入下一条命令，面板顶部会显示任务队列和各任务状态，后端按提交顺序依次返回；双击回答中的 SQL 代码块可插入到当前编辑器。
 
 ## API 接口
 
@@ -179,7 +182,11 @@ npm run build
 | 查询   | GET      | `/rest/query/stop/:queryId`                            | 停止任务                                                                            |
 | 查询   | GET      | `/rest/query/export/:queryId`                          | 导出已完成任务的 CSV                                                                    |
 | AI   | GET      | `/rest/ollama/models`                                  | 获取 Ollama 模型列表                                                                  |
-| AI   | POST     | `/rest/ollama/generate`                                | 调用 Ollama 生成回答                                                                  |
+| AI   | GET      | `/rest/ollama/queue`                                   | 查询 AI 生成队列状态（运行中 / 排队中）                                                        |
+| AI   | POST     | `/rest/ollama/generate`                                | 提交 Ollama 生成任务，按队列顺序返回                                                           |
+| 认证   | POST     | `/rest/auth/login`                                     | 登录，返回 token 与用户信息                                                             |
+| 认证   | GET      | `/rest/auth/current`                                   | 根据 token 获取当前登录用户                                                                 |
+| 认证   | POST     | `/rest/auth/logout`                                    | 退出登录并销毁 token                                                                    |
 | 模拟收藏 | GET/POST | `/rest/file/*`                                         | `getallfile`、`saveonefile`、`updateonefile`、`getonefile/:id`、`deleteonefile/:id` |
 | 模拟用户 | GET      | `/rest/currentUser/*`                                  | `avatar`、`employeeCnName`、`role_bind_host`                                      |
 | 模拟角色 | GET      | `/rest/enginerole/*`                                   | `/`、`default`、`userRule`                                                        |
@@ -210,14 +217,14 @@ npm run build
 - 停止查询只把任务状态改为 `STOPPED`，不会真正中断底层数据库查询。
 - Hive 每次查询都会新建连接与会话，尚未复用。
 - 元数据缓存 5 分钟，期间可能无法立即看到数据库结构变更。
-- 用户、SQL 收藏、引擎角色目前都是内存 mock；当前模拟用户为 `testuser` / `测试用户`，没有真实登录与权限校验。
+- 登录、SQL 收藏、引擎角色目前都是内存 mock；登录 token 保存在后端内存中，进程重启后失效，权限校验尚未接入真实业务体系。
 - 前端提交时 `execMode` 等字段硬编码为 `HIVE`；后端实际根据 `datasource` 选择 MySQL 或 Hive 执行器。
 - `/history` 页面仅为占位；CSV 导出只有后端接口，前端尚未接入下载按钮。
 - CORS 当前允许任意来源携带凭证，生产环境应收紧。
 - 语音输入依赖浏览器实现，不同浏览器 / 系统表现不一致。
 - 后端未托管前端构建产物，前后端需分别部署。
 
-更多待办与规划见 [todo.MD](todo.MD)，包括查询队列、SQL 语法检查、错误日志、查询历史、收藏夹、数据源配置、CSV 导出界面和登录权限管理等。
+更多待办与规划见 [todo.MD](todo.MD)，包括查询队列、SQL 语法检查、错误日志、查询历史、收藏夹、数据源配置、CSV 导出界面和真实登录权限管理等。
 
 ## License
 

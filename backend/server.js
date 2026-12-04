@@ -7,6 +7,7 @@ const fileRoutes = require('./routes/file');
 const userRoutes = require('./routes/user');
 const engineRoleRoutes = require('./routes/engineRole');
 const ollamaRoutes = require('./routes/ollama')
+const authRoutes = require('./routes/auth');
 
 const app = express();
 // // 替换原有的 app.use(cors()) 为以下配置
@@ -20,6 +21,8 @@ app.use(cors({
   credentials: true
 }));
 app.use(bodyParser.json());
+
+app.use('/rest/auth', authRoutes);
 
 // 模拟登录用户
 app.use((req, res, next) => {

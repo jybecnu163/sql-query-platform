@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import {
   Box, Typography, Select, MenuItem, FormControl, InputLabel,
-  TextField, IconButton, List, ListItem, ListItemText, CircularProgress, Divider, Chip, Tooltip
+  TextField, IconButton, List, ListItem, ListItemText, Divider, Chip, Tooltip
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import SendIcon from '@mui/icons-material/Send';
@@ -18,6 +18,15 @@ import { clearAll, removeTable } from '../store/slices/focusedTablesSlice';
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsSpeechRecognition = !!SpeechRecognition;
 
+const TASK_STATUS = {
+  queued: { label: '等待', color: 'default' },
+  running: { label: '运行中', color: 'info' },
+  done: { label: '完成', color: 'success' },
+  error: { label: '失败', color: 'error' }
+};
+
+const createRequestId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
 const AIAssistant = ({ open, onClose }) => {
   const dispatch = useDispatch();
   const datasource = useSelector(state => state.data.datasource);
@@ -25,9 +34,14 @@ const AIAssistant = ({ open, onClose }) => {
   const [models, setModels] = useState([]);
   const [selectedModel, setSelectedModel] = useState('');
   const [messages, setMessages] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [queueState, setQueueState] = useState({ running: null, queued: [], size: 0 });
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
+
+  const activeTasks = tasks.filter(task => task.status === 'queued' || task.status === 'running');
+  const runningCount = activeTasks.filter(task => task.status === 'running').length;
+  const queuedCount = activeTasks.filter(task => task.status === 'queued').length;
 
   // 构建关注表的描述文本
   const buildSchemaText = () => {
@@ -48,18 +62,38 @@ const AIAssistant = ({ open, onClose }) => {
 
   // 获取模型列表
   useEffect(() => {
-    if (open) {
-      api.get('/rest/ollama/models')
-        .then(res => {
-          const modelList = res.data.models || [];
-          setModels(modelList);
-          if (modelList.length > 0 && !selectedModel) {
-            setSelectedModel(modelList[0].name);
-          }
-        })
-        .catch(err => console.error('获取模型列表失败:', err));
-    }
-  }, [open, selectedModel]);
+    if (!open) return;
+    api.get('/rest/ollama/models')
+      .then(res => {
+        const modelList = res.data.models || [];
+        setModels(modelList);
+        setSelectedModel(prev => prev || modelList[0]?.name || '');
+      })
+      .catch(err => console.error('获取模型列表失败:', err));
+  }, [open]);
+
+  // 轮询后端队列状态
+  useEffect(() => {
+    if (!open) return undefined;
+    const loadQueue = () => {
+      api.get('/rest/ollama/queue')
+        .then(res => setQueueState(res.data?.data || { running: null, queued: [], size: 0 }))
+        .catch(() => {});
+    };
+    loadQueue();
+    const timer = setInterval(loadQueue, 1000);
+    return () => clearInterval(timer);
+  }, [open]);
+
+  // 根据队列状态更新本地任务状态
+  useEffect(() => {
+    setTasks(prev => prev.map(task => {
+      if (task.status !== 'queued' && task.status !== 'running') return task;
+      if (task.id === queueState.running) return { ...task, status: 'running' };
+      if (queueState.queued.includes(task.id)) return { ...task, status: 'queued' };
+      return task;
+    }));
+  }, [queueState]);
 
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef(null);
@@ -119,12 +153,25 @@ const AIAssistant = ({ open, onClose }) => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const sendMessage = async () => {
-    if (!input.trim() || loading) return;
-    const userMsg = { role: 'user', content: input.trim() };
+  // 发送后立即返回，可继续提交后续任务；结果由后端队列依次返回
+  const sendMessage = () => {
+    const content = input.trim();
+    if (!content) return;
+    if (!selectedModel) {
+      alert('请先选择本地模型');
+      return;
+    }
+
+    const requestId = createRequestId();
+    const userMsg = { role: 'user', content, requestId };
     setMessages(prev => [...prev, userMsg]);
+    setTasks(prev => [...prev, {
+      id: requestId,
+      prompt: content,
+      status: 'queued',
+      createdAt: Date.now()
+    }]);
     setInput('');
-    setLoading(true);
 
     const history = [...messages, userMsg];
     let prompt = '';
@@ -136,20 +183,27 @@ const AIAssistant = ({ open, onClose }) => {
 
     const systemPrompt = `你是一个 SQL 专家，帮助用户生成 SQL 查询语句。请用 \`\`\`sql ... \`\`\` 代码块输出 SQL。\n\n${buildSchemaText()}`;
 
-    try {
-      const response = await api.post('/rest/ollama/generate', {
-        model: selectedModel,
-        prompt: prompt,
-        system: systemPrompt,
+    api.post('/rest/ollama/generate', {
+      requestId,
+      model: selectedModel,
+      prompt,
+      system: systemPrompt
+    }, { timeout: 0 })
+      .then(res => {
+        const answer = res.data.response || '';
+        setTasks(prev => prev.map(task => task.id === requestId
+          ? { ...task, status: 'done', answer }
+          : task));
+        setMessages(prev => [...prev, { role: 'assistant', content: answer, requestId }]);
+      })
+      .catch(err => {
+        console.error('AI 调用失败:', err);
+        const errorText = err.response?.data?.message || '抱歉，AI 服务暂时不可用，请稍后再试。';
+        setTasks(prev => prev.map(task => task.id === requestId
+          ? { ...task, status: 'error', error: errorText }
+          : task));
+        setMessages(prev => [...prev, { role: 'assistant', content: errorText, requestId }]);
       });
-      const aiContent = response.data.response;
-      setMessages(prev => [...prev, { role: 'assistant', content: aiContent }]);
-    } catch (err) {
-      console.error('AI 调用失败:', err);
-      setMessages(prev => [...prev, { role: 'assistant', content: '抱歉，AI 服务暂时不可用，请稍后再试。' }]);
-    } finally {
-      setLoading(false);
-    }
   };
 
   // 提取 SQL
@@ -201,6 +255,37 @@ const AIAssistant = ({ open, onClose }) => {
         </Select>
       </FormControl>
 
+      {activeTasks.length > 0 && (
+        <Box sx={{
+          mb: 1.5,
+          flexShrink: 0,
+          p: 1,
+          borderRadius: 2,
+          border: '1px solid',
+          borderColor: 'divider',
+          bgcolor: '#FAFCFD'
+        }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="caption" sx={{ fontWeight: 700 }}>任务队列</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {runningCount} 运行中 · {queuedCount} 等待
+            </Typography>
+          </Box>
+          <Box sx={{ mt: 0.75, display: 'flex', flexWrap: 'wrap', gap: 0.5, maxHeight: 72, overflowY: 'auto' }}>
+            {activeTasks.map(task => (
+              <Chip
+                key={task.id}
+                size="small"
+                color={TASK_STATUS[task.status].color}
+                variant={task.status === 'running' ? 'filled' : 'outlined'}
+                label={`${TASK_STATUS[task.status].label} ${task.prompt.slice(0, 14)}${task.prompt.length > 14 ? '…' : ''}`}
+                sx={{ height: 22, fontSize: 11 }}
+              />
+            ))}
+          </Box>
+        </Box>
+      )}
+
       <Box sx={{
         flex: 1,
         minHeight: 0,
@@ -213,7 +298,7 @@ const AIAssistant = ({ open, onClose }) => {
         overflow: 'hidden'
       }}>
         <List sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.25 }}>
-          {messages.length === 0 && !loading && (
+          {messages.length === 0 && (
             <Box sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
               <SmartToyIcon sx={{ fontSize: 32, color: 'text.disabled', mb: 1 }} />
               <Typography variant="body2" sx={{ fontWeight: 600 }}>开始和 AI 聊聊你的 SQL 需求</Typography>
@@ -222,6 +307,10 @@ const AIAssistant = ({ open, onClose }) => {
           )}
           {messages.map((msg, idx) => {
             const isUser = msg.role === 'user';
+            const task = tasks.find(item => item.id === msg.requestId);
+            const taskLabel = task && (task.status === 'queued' || task.status === 'running')
+              ? ` · ${TASK_STATUS[task.status].label}`
+              : '';
             return (
               <ListItem key={idx} sx={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start', px: 0, py: 0.5 }}>
                 <Box sx={{
@@ -236,7 +325,7 @@ const AIAssistant = ({ open, onClose }) => {
                   boxShadow: isUser ? 'none' : '0 1px 2px rgba(15,23,42,0.04)'
                 }}>
                   <Typography variant="caption" sx={{ opacity: 0.75, display: 'block', mb: 0.5 }}>
-                    {isUser ? '我' : 'AI'}
+                    {isUser ? `我${taskLabel}` : 'AI'}
                   </Typography>
                   <Typography
                     variant="body2"
@@ -250,14 +339,6 @@ const AIAssistant = ({ open, onClose }) => {
               </ListItem>
             );
           })}
-          {loading && (
-            <ListItem sx={{ px: 0, py: 0.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 1.5, py: 1, borderRadius: 2, bgcolor: '#fff', border: '1px solid', borderColor: 'divider' }}>
-                <CircularProgress size={16} />
-                <Typography variant="body2" color="text.secondary">AI 正在思考...</Typography>
-              </Box>
-            </ListItem>
-          )}
           <div ref={messagesEndRef} />
         </List>
       </Box>
@@ -316,23 +397,21 @@ const AIAssistant = ({ open, onClose }) => {
               sendMessage();
             }
           }}
-          disabled={loading}
           sx={{ '& .MuiInputBase-input': { fontSize: 13 } }}
         />
         <Tooltip title={isListening ? '停止录音' : '语音输入'}>
           <IconButton
             color={isListening ? 'error' : 'primary'}
             onClick={toggleListening}
-            disabled={loading}
             sx={{ border: '1px solid', borderColor: 'divider', bgcolor: '#fff' }}
           >
             {isListening ? <StopIcon fontSize="small" /> : <MicIcon fontSize="small" />}
           </IconButton>
         </Tooltip>
-        <Tooltip title="发送">
+        <Tooltip title="发送（Enter）">
           <IconButton
             onClick={sendMessage}
-            disabled={loading}
+            disabled={!input.trim()}
             sx={{ bgcolor: 'primary.main', color: '#fff', '&:hover': { bgcolor: 'primary.dark' } }}
           >
             <SendIcon fontSize="small" />

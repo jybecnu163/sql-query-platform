@@ -1,9 +1,11 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import MainLayout from './components/MainLayout';
 import History from './pages/History';
+import Login from './pages/Login';
+import { TOKEN_KEY } from './store/slices/userSlice';
 
 const theme = createTheme({
   palette: {
@@ -53,14 +55,21 @@ const theme = createTheme({
   }
 });
 
+const RequireAuth = ({ children }) => {
+  const token = localStorage.getItem(TOKEN_KEY);
+  return token ? children : <Navigate to="/login" replace />;
+};
+
 function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<MainLayout />} />
-          <Route path="/history" element={<History />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<RequireAuth><MainLayout /></RequireAuth>} />
+          <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </ThemeProvider>

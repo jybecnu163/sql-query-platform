@@ -1,12 +1,14 @@
 // src/components/MainLayout.jsx
 import React, { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { AppBar, Box, Button, FormControl, IconButton, MenuItem, Select, Tab, Tabs, Toolbar, Tooltip, Typography } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
+import { AppBar, Avatar, Box, Button, Chip, FormControl, IconButton, MenuItem, Select, Tab, Tabs, Toolbar, Tooltip, Typography } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import ChatIcon from '@mui/icons-material/Chat';
 import StorageIcon from '@mui/icons-material/Storage';
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
+import LogoutIcon from '@mui/icons-material/Logout';
 import SQLEditor from './SQLEditor';
 import ResultTable from './ResultTable';
 import ResourceTree from './ResourceTree';
@@ -14,11 +16,15 @@ import AIAssistant from './AIAssistant';
 import { setDatasource } from '../store/slices/dataSlice';
 import { addQuery, changeQuery, changeTab, closeQuery } from '../store/slices/mainSlice';
 import { DEFAULT_SQL } from '../constants/defaultSql';
+import api from '../services/api';
+import { clearCredentials, setCredentials, TOKEN_KEY } from '../store/slices/userSlice';
 
 const MIN_LEFT_WIDTH = 200;
 const MAX_LEFT_WIDTH = 520;
 const MIN_RIGHT_WIDTH = 300;
 const MAX_RIGHT_WIDTH = 640;
+const MIN_EDITOR_HEIGHT = 200;
+const MAX_EDITOR_HEIGHT = 520;
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -52,17 +58,50 @@ const ResizeHandle = ({ active, onMouseDown }) => (
   />
 );
 
+const HorizontalResizeHandle = ({ active, onMouseDown }) => (
+  <Box
+    role="separator"
+    aria-orientation="horizontal"
+    title="拖动调整编辑器高度"
+    onMouseDown={onMouseDown}
+    sx={{
+      height: 8,
+      flexShrink: 0,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      cursor: 'row-resize',
+      borderRadius: 1,
+      bgcolor: active ? 'rgba(0,169,157,0.12)' : 'transparent',
+      '&::after': {
+        content: '""',
+        width: 36,
+        height: 3,
+        borderRadius: 2,
+        bgcolor: active ? 'primary.main' : 'divider'
+      },
+      '&:hover': {
+        bgcolor: 'rgba(0,169,157,0.08)',
+        '&::after': { bgcolor: 'primary.main' }
+      }
+    }}
+  />
+);
+
 export default function MainLayout() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const datasource = useSelector(state => state.data.datasource);
+  const currentUser = useSelector(state => state.user.currentUser);
   const querys = useSelector(state => state.main.querys);
   const activeQueryIndex = useSelector(state => state.main.activeIndex);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(false);
   const [leftWidth, setLeftWidth] = useState(280);
   const [rightWidth, setRightWidth] = useState(400);
+  const [editorHeight, setEditorHeight] = useState(320);
   const [resizing, setResizing] = useState(null);
-  const resizeRef = useRef({ side: null, startX: 0, startWidth: 0 });
+  const resizeRef = useRef({ side: null, startX: 0, startY: 0, startWidth: 0, startHeight: 0 });
 
   // 当数据源切换时，将当前活动标签页的 SQL 改为对应默认值
   useEffect(() => {
@@ -72,11 +111,36 @@ export default function MainLayout() {
     }
   }, [datasource, dispatch]);
 
+  // 校验登录态；token 不存在或已失效时回到登录页
+  useEffect(() => {
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      navigate('/login', { replace: true });
+      return;
+    }
+    if (currentUser) return;
+    api.get('/rest/auth/current')
+      .then(res => dispatch(setCredentials({ token, user: res.data.data })))
+      .catch(() => {
+        localStorage.removeItem(TOKEN_KEY);
+        dispatch(clearCredentials());
+        navigate('/login', { replace: true });
+      });
+  }, [currentUser, dispatch, navigate]);
+
   useEffect(() => {
     if (!resizing) return undefined;
 
     const onMove = (event) => {
-      const { side, startX, startWidth } = resizeRef.current;
+      const { side, startX, startY, startWidth, startHeight } = resizeRef.current;
+      if (side === 'editor') {
+        const maxEditorHeight = Math.max(
+          MIN_EDITOR_HEIGHT,
+          Math.min(MAX_EDITOR_HEIGHT, window.innerHeight - 300)
+        );
+        setEditorHeight(clamp(startHeight + event.clientY - startY, MIN_EDITOR_HEIGHT, maxEditorHeight));
+        return;
+      }
       const delta = event.clientX - startX;
       if (side === 'left') {
         setLeftWidth(clamp(startWidth + delta, MIN_LEFT_WIDTH, MAX_LEFT_WIDTH));
@@ -90,7 +154,7 @@ export default function MainLayout() {
     window.addEventListener('mouseup', onUp);
     const previousCursor = document.body.style.cursor;
     const previousUserSelect = document.body.style.userSelect;
-    document.body.style.cursor = 'col-resize';
+    document.body.style.cursor = resizing === 'editor' ? 'row-resize' : 'col-resize';
     document.body.style.userSelect = 'none';
 
     return () => {
@@ -106,7 +170,9 @@ export default function MainLayout() {
     resizeRef.current = {
       side,
       startX: event.clientX,
-      startWidth: side === 'left' ? leftWidth : rightWidth
+      startY: event.clientY,
+      startWidth: side === 'left' ? leftWidth : rightWidth,
+      startHeight: editorHeight
     };
     setResizing(side);
   };
@@ -117,6 +183,17 @@ export default function MainLayout() {
 
   const handleAddQuery = () => {
     dispatch(addQuery(DEFAULT_SQL[datasource] || ''));
+  };
+
+  const handleLogout = async () => {
+    try {
+      await api.post('/rest/auth/logout');
+    } catch (error) {
+      console.error('退出登录请求失败:', error);
+    }
+    localStorage.removeItem(TOKEN_KEY);
+    dispatch(clearCredentials());
+    navigate('/login', { replace: true });
   };
 
   return (
@@ -179,6 +256,49 @@ export default function MainLayout() {
           <Typography variant="h6" sx={{ flexGrow: 1, color: '#fff', fontSize: 18 }}>
             SQL 查询平台
           </Typography>
+          <Tooltip title={`${currentUser?.name || '未登录'} · ${currentUser?.roleText || ''}`}>
+            <Chip
+              avatar={
+                <Avatar sx={{ width: 26, height: 26, bgcolor: 'rgba(255,255,255,0.24)', color: '#fff', fontSize: 12 }}>
+                  {(currentUser?.name || '?').slice(0, 1)}
+                </Avatar>
+              }
+              label={
+                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.1 }}>
+                  <Typography sx={{ color: '#fff', fontSize: 12, fontWeight: 700 }}>
+                    {currentUser?.name || '未登录'}
+                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <Box sx={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      bgcolor: currentUser?.status === 'online' ? '#6EE7B7' : '#CBD5E1'
+                    }} />
+                    <Typography sx={{ color: 'rgba(255,255,255,0.78)', fontSize: 10 }}>
+                      {currentUser?.roleText || '未登录'} · {currentUser?.statusText || '离线'}
+                    </Typography>
+                  </Box>
+                </Box>
+              }
+              sx={{
+                height: 40,
+                color: '#fff',
+                bgcolor: 'rgba(255,255,255,0.12)',
+                border: '1px solid rgba(255,255,255,0.2)',
+                '& .MuiChip-label': { px: 1.25 }
+              }}
+            />
+          </Tooltip>
+          <Tooltip title="退出登录">
+            <IconButton
+              size="small"
+              onClick={handleLogout}
+              sx={{ color: '#fff', bgcolor: 'rgba(255,255,255,0.12)', '&:hover': { bgcolor: 'rgba(255,255,255,0.22)' } }}
+            >
+              <LogoutIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
           <FormControl size="small" sx={{ minWidth: 120 }}>
             <Select
               value={datasource}
@@ -278,13 +398,14 @@ export default function MainLayout() {
           <Box sx={{
             flex: 1,
             minHeight: 0,
-            p: 2.5,
+            p: 1.5,
             display: 'flex',
             flexDirection: 'column',
-            gap: 2.5,
+            gap: 0.5,
             overflow: 'hidden'
           }}>
-            <SQLEditor />
+            <SQLEditor height={editorHeight} />
+            <HorizontalResizeHandle active={resizing === 'editor'} onMouseDown={handleResizeStart('editor')} />
             <ResultTable />
           </Box>
         </Box>

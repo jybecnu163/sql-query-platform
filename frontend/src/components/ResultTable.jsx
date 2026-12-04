@@ -23,7 +23,7 @@ const cardSx = {
   bgcolor: 'background.paper',
   border: '1px solid',
   borderColor: 'divider',
-  borderRadius: 2.5,
+  borderRadius: 2,
   boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
   overflow: 'hidden'
 };
@@ -55,8 +55,8 @@ const ResultTable = () => {
 
   const header = (
     <Box sx={{
-      px: 2.5,
-      py: 1.5,
+      px: 2,
+      py: 1,
       flexShrink: 0,
       display: 'flex',
       alignItems: 'center',
@@ -65,9 +65,9 @@ const ResultTable = () => {
       bgcolor: '#FCFDFE'
     }}>
       <Box sx={{
-        width: 32,
-        height: 32,
-        mr: 1.5,
+        width: 28,
+        height: 28,
+        mr: 1,
         borderRadius: 2,
         display: 'grid',
         placeItems: 'center',
@@ -128,7 +128,7 @@ const ResultTable = () => {
       value={index}
       title={item.sql}
       sx={{
-        minHeight: 40,
+        minHeight: 36,
         textTransform: 'none',
         '&.Mui-selected': { color: 'primary.main', fontWeight: 700 }
       }}
@@ -149,14 +149,14 @@ const ResultTable = () => {
   return (
     <Box sx={cardSx}>
       {header}
-      <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: '#FAFCFD', px: 1 }}>
+      <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: '#FAFCFD', px: 0.5 }}>
         <Tabs
           value={activeIndex}
           onChange={(_, value) => dispatch(setActiveTask(value))}
           variant="scrollable"
           scrollButtons="auto"
           sx={{
-            minHeight: 40,
+            minHeight: 36,
             '& .MuiTabs-indicator': { height: 3, borderRadius: '3px 3px 0 0' }
           }}
         >
@@ -176,8 +176,8 @@ const ResultTable = () => {
         </Box>
       </Box>
       <Box sx={{
-        px: 2.5,
-        py: 1,
+        px: 2,
+        py: 0.5,
         flexShrink: 0,
         borderTop: 1,
         borderColor: 'divider',

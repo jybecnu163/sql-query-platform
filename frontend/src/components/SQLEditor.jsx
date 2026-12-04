@@ -14,7 +14,9 @@ import {changeQuery, executeQuerySuccess, updateTaskResult} from '../store/slice
 import api from '../services/api';
 import ace from 'ace-builds';
 
-const SQLEditor = () => {
+const EDITOR_CHROME_HEIGHT = 130;
+
+const SQLEditor = ({ height = 320 }) => {
     const datasource = useSelector(state => state.data.datasource);
     const dispatch = useDispatch();
     const activeIndex = useSelector(state => state.main.activeIndex);
@@ -111,12 +113,23 @@ const SQLEditor = () => {
         for (let i = 0; i < cursor.row; i++) charIndex += lines[i].length + 1;
         charIndex += cursor.column;
 
+        const beforeCursor = fullText.substring(0, charIndex);
+        const trimmedBeforeCursor = beforeCursor.trimEnd();
         let start = 0;
-        const lastSemicolon = fullText.lastIndexOf(';', charIndex - 1);
-        if (lastSemicolon !== -1) start = lastSemicolon + 1;
         let end = fullText.length;
-        const nextSemicolon = fullText.indexOf(';', charIndex);
-        if (nextSemicolon !== -1) end = nextSemicolon;
+
+        if (trimmedBeforeCursor.endsWith(';')) {
+            // 光标前（忽略空白）正好是分号时，执行该分号之前的语句
+            const semicolonIndex = trimmedBeforeCursor.length - 1;
+            const previousSemicolon = trimmedBeforeCursor.lastIndexOf(';', semicolonIndex - 1);
+            start = previousSemicolon === -1 ? 0 : previousSemicolon + 1;
+            end = semicolonIndex;
+        } else {
+            const lastSemicolon = fullText.lastIndexOf(';', charIndex - 1);
+            if (lastSemicolon !== -1) start = lastSemicolon + 1;
+            const nextSemicolon = fullText.indexOf(';', charIndex);
+            if (nextSemicolon !== -1) end = nextSemicolon;
+        }
 
         let sqlToExecute = fullText.substring(start, end).trim();
         if (!sqlToExecute) {
@@ -338,20 +351,20 @@ const SQLEditor = () => {
 
     return (
         <Box sx={{
-            height: 340,
+            height: height,
             flexShrink: 0,
             display: 'flex',
             flexDirection: 'column',
             bgcolor: 'background.paper',
             border: '1px solid',
             borderColor: 'divider',
-            borderRadius: 2.5,
+            borderRadius: 2,
             boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
             overflow: 'hidden'
         }}>
             <Box sx={{
-                px: 2.5,
-                py: 1.5,
+                px: 2,
+                py: 1,
                 flexShrink: 0,
                 display: 'flex',
                 alignItems: 'center',
@@ -361,8 +374,8 @@ const SQLEditor = () => {
                 bgcolor: '#FCFDFE'
             }}>
                 <Box sx={{
-                    width: 32,
-                    height: 32,
+                    width: 28,
+                    height: 28,
                     borderRadius: 2,
                     display: 'grid',
                     placeItems: 'center',
@@ -381,7 +394,7 @@ const SQLEditor = () => {
             <Box sx={{
                 flex: 1,
                 minHeight: 0,
-                m: 2,
+                m: 1.5,
                 border: '1px solid',
                 borderColor: 'divider',
                 borderRadius: 2,
@@ -396,15 +409,16 @@ const SQLEditor = () => {
                     onChange={handleChange}
                     fontSize={14}
                     width="100%"
-                    height="200px"
+                    height={`${Math.max(110, height - EDITOR_CHROME_HEIGHT)}px`}
                     showPrintMargin={false}
                     wrap={true}
                     setOptions={{enableBasicAutocompletion: true, enableLiveAutocompletion: true, wrap: true}}
                 />
             </Box>
 
-            <Box sx={{px: 2.5, pb: 2, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.5}}>
+            <Box sx={{px: 2, pb: 1.5, pt: 0.5, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1}}>
                 <Button
+                    size="small"
                     variant="contained"
                     color={isRunning ? 'error' : 'primary'}
                     startIcon={isRunning ? <StopIcon /> : <PlayArrowIcon />}
@@ -412,7 +426,7 @@ const SQLEditor = () => {
                 >
                     {isRunning ? '停止查询' : '执行查询'}
                 </Button>
-                <Button variant="outlined" startIcon={<FormatAlignLeftIcon />} onClick={handleFormat}>格式化</Button>
+                <Button size="small" variant="outlined" startIcon={<FormatAlignLeftIcon />} onClick={handleFormat}>格式化</Button>
                 <Box sx={{flex: 1}} />
                 <Typography variant="caption" color="text.secondary">Ctrl / ⌘ + Enter 执行</Typography>
             </Box>
