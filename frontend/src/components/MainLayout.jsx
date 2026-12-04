@@ -1,21 +1,64 @@
 // src/components/MainLayout.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Box, AppBar, Toolbar, Typography, IconButton, Drawer, Select, MenuItem, FormControl } from '@mui/material';
+import { AppBar, Box, Button, FormControl, MenuItem, Select, Toolbar, Tooltip, Typography } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
+import ChatIcon from '@mui/icons-material/Chat';
+import StorageIcon from '@mui/icons-material/Storage';
 import SQLEditor from './SQLEditor';
 import ResultTable from './ResultTable';
 import ResourceTree from './ResourceTree';
+import AIAssistant from './AIAssistant';
 import { setDatasource } from '../store/slices/dataSlice';
 import { changeQuery } from '../store/slices/mainSlice';
 import { DEFAULT_SQL } from '../constants/defaultSql';
 
-const drawerWidth = 280;
+const MIN_LEFT_WIDTH = 200;
+const MAX_LEFT_WIDTH = 520;
+const MIN_RIGHT_WIDTH = 300;
+const MAX_RIGHT_WIDTH = 640;
+
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+const ResizeHandle = ({ active, onMouseDown }) => (
+  <Box
+    role="separator"
+    aria-orientation="vertical"
+    title="拖动调整宽度"
+    onMouseDown={onMouseDown}
+    sx={{
+      width: 6,
+      position: 'relative',
+      flexShrink: 0,
+      cursor: 'col-resize',
+      bgcolor: active ? 'rgba(0,169,157,0.12)' : 'transparent',
+      '&::after': {
+        content: '""',
+        position: 'absolute',
+        left: 2,
+        top: 0,
+        bottom: 0,
+        width: 2,
+        borderRadius: 2,
+        bgcolor: active ? 'primary.main' : 'divider'
+      },
+      '&:hover': {
+        bgcolor: 'rgba(0,169,157,0.08)',
+        '&::after': { bgcolor: 'primary.main' }
+      }
+    }}
+  />
+);
 
 export default function MainLayout() {
   const dispatch = useDispatch();
   const datasource = useSelector(state => state.data.datasource);
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(false);
+  const [leftWidth, setLeftWidth] = useState(280);
+  const [rightWidth, setRightWidth] = useState(400);
+  const [resizing, setResizing] = useState(null);
+  const resizeRef = useRef({ side: null, startX: 0, startWidth: 0 });
 
   // 当数据源切换时，将当前活动标签页的 SQL 改为对应默认值
   useEffect(() => {
@@ -25,29 +68,123 @@ export default function MainLayout() {
     }
   }, [datasource, dispatch]);
 
+  useEffect(() => {
+    if (!resizing) return undefined;
+
+    const onMove = (event) => {
+      const { side, startX, startWidth } = resizeRef.current;
+      const delta = event.clientX - startX;
+      if (side === 'left') {
+        setLeftWidth(clamp(startWidth + delta, MIN_LEFT_WIDTH, MAX_LEFT_WIDTH));
+      } else if (side === 'right') {
+        setRightWidth(clamp(startWidth - delta, MIN_RIGHT_WIDTH, MAX_RIGHT_WIDTH));
+      }
+    };
+    const onUp = () => setResizing(null);
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+    };
+  }, [resizing]);
+
+  const handleResizeStart = (side) => (event) => {
+    event.preventDefault();
+    resizeRef.current = {
+      side,
+      startX: event.clientX,
+      startWidth: side === 'left' ? leftWidth : rightWidth
+    };
+    setResizing(side);
+  };
+
   const handleDatasourceChange = (event) => {
     dispatch(setDatasource(event.target.value));
   };
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
-      <AppBar position="static" color="primary">
-        <Toolbar>
-          <IconButton edge="start" color="inherit" onClick={() => setDrawerOpen(!drawerOpen)}>
-            <MenuIcon />
-          </IconButton>
-          <Typography
-            variant="h6"
-            sx={{ flexGrow: 1, cursor: 'pointer', userSelect: 'none' }}
-            onClick={() => setDrawerOpen(!drawerOpen)}
+      <AppBar
+        position="static"
+        color="primary"
+        elevation={0}
+        sx={{
+          background: 'linear-gradient(100deg, #0B8F86 0%, #00A99D 55%, #22C1B5 100%)',
+          borderBottom: '1px solid rgba(255,255,255,0.18)'
+        }}
+      >
+        <Toolbar sx={{ minHeight: 60, gap: 1.5 }}>
+          <Tooltip title={leftOpen ? '收起数据源' : '展开数据源'}>
+            <Button
+              size="small"
+              color="inherit"
+              startIcon={<MenuIcon />}
+              onClick={() => setLeftOpen(value => !value)}
+              sx={{
+                color: '#fff',
+                px: 1.5,
+                bgcolor: leftOpen ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.08)',
+                '&:hover': { bgcolor: 'rgba(255,255,255,0.26)' }
+              }}
+            >
+              数据源
+            </Button>
+          </Tooltip>
+          <Tooltip title={rightOpen ? '收起 AI 助手' : '展开 AI 助手'}>
+            <Button
+              size="small"
+              color="inherit"
+              startIcon={<ChatIcon />}
+              onClick={() => setRightOpen(value => !value)}
+              sx={{
+                color: '#fff',
+                px: 1.5,
+                bgcolor: rightOpen ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.08)',
+                '&:hover': { bgcolor: 'rgba(255,255,255,0.26)' }
+              }}
+            >
+              AI 助手
+            </Button>
+          </Tooltip>
+          <Box
+            sx={{
+              width: 36,
+              height: 36,
+              ml: 0.5,
+              borderRadius: 2,
+              display: 'grid',
+              placeItems: 'center',
+              bgcolor: 'rgba(255,255,255,0.16)'
+            }}
           >
-            SQL查询平台
+            <StorageIcon fontSize="small" />
+          </Box>
+          <Typography variant="h6" sx={{ flexGrow: 1, color: '#fff', fontSize: 18 }}>
+            SQL 查询平台
           </Typography>
-          <FormControl variant="standard" sx={{ minWidth: 120, color: 'white' }}>
+          <FormControl size="small" sx={{ minWidth: 120 }}>
             <Select
               value={datasource}
               onChange={handleDatasourceChange}
-              sx={{ color: 'white', '& .MuiSvgIcon-root': { color: 'white' } }}
+              sx={{
+                height: 36,
+                color: '#fff',
+                bgcolor: 'rgba(255,255,255,0.12)',
+                borderRadius: 2,
+                fontSize: 13,
+                '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.28)' },
+                '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.55)' },
+                '& .MuiSvgIcon-root': { color: '#fff' }
+              }}
             >
               <MenuItem value="mysql">MySQL</MenuItem>
               <MenuItem value="hive">Hive</MenuItem>
@@ -55,13 +192,59 @@ export default function MainLayout() {
           </FormControl>
         </Toolbar>
       </AppBar>
-      <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-        <Drawer variant="persistent" open={drawerOpen} sx={{ width: drawerWidth, flexShrink: 0, '& .MuiDrawer-paper': { width: drawerWidth, position: 'relative' } }}>
-          <ResourceTree />
-        </Drawer>
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'auto', p: 2 }}>
-          <SQLEditor />
-          <ResultTable />
+
+      <Box sx={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', bgcolor: 'background.default' }}>
+        <Box
+          sx={{
+            width: leftOpen ? leftWidth : 0,
+            flexShrink: 0,
+            display: leftOpen ? 'block' : 'none',
+            overflow: 'hidden',
+            bgcolor: 'background.paper',
+            borderRight: leftOpen ? 1 : 0,
+            borderColor: 'divider',
+            boxSizing: 'border-box'
+          }}
+        >
+          <Box sx={{ height: '100%', overflowY: 'auto' }}>
+            <ResourceTree />
+          </Box>
+        </Box>
+        {leftOpen && (
+          <ResizeHandle active={resizing === 'left'} onMouseDown={handleResizeStart('left')} />
+        )}
+
+        <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <Box sx={{
+            flex: 1,
+            minHeight: 0,
+            p: 2.5,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2.5,
+            overflow: 'hidden'
+          }}>
+            <SQLEditor />
+            <ResultTable />
+          </Box>
+        </Box>
+
+        {rightOpen && (
+          <ResizeHandle active={resizing === 'right'} onMouseDown={handleResizeStart('right')} />
+        )}
+        <Box
+          sx={{
+            width: rightOpen ? rightWidth : 0,
+            flexShrink: 0,
+            display: rightOpen ? 'block' : 'none',
+            overflow: 'hidden',
+            bgcolor: 'background.paper',
+            borderLeft: rightOpen ? 1 : 0,
+            borderColor: 'divider',
+            boxSizing: 'border-box'
+          }}
+        >
+          <AIAssistant open={rightOpen} onClose={() => setRightOpen(false)} />
         </Box>
       </Box>
     </Box>

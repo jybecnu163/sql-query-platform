@@ -1,112 +1,223 @@
 # SQL 查询平台
 
-一个基于 React + Node.js 的 Web SQL 查询工具，支持hive/mysql、数据源浏览、快捷sql、问AI以及AI生成sql快捷使用等功能。
+一个基于 React + Node.js/Express 的本地 Web SQL 查询工具，支持 MySQL / Hive 数据源浏览、SQL 编辑与执行、结果表格展示，并可接入本地 Ollama 模型辅助生成 SQL。
+
+> 当前项目以本地开发 / 内部工具为主：连接参数、端口等配置以硬编码为主，查询任务和部分业务数据保存在内存中，登录与权限为模拟实现。使用前请先阅读「配置说明」和「已知限制」。
+
+## 功能特性
+
+- **多数据源**：顶部切换 `MySQL` / `Hive`，默认数据源为 `mysql`；切换数据源时会重置为对应的默认 SQL。
+- **可调整布局**：左侧数据源面板默认显示、AI 助手面板默认隐藏；两者均可通过顶部按钮收起/展开，并支持拖拽调整宽度。面板隐藏后，查询与结果区自动扩展填充空间。
+- **元数据浏览**：左侧资源树一次性加载全部库、表、字段（带 5 分钟缓存）；双击表名自动生成带别名的 `SELECT` 语句，并将该表加入 AI 关注表列表。
+- **SQL 编辑器**：基于 Ace Editor（MySQL 语法高亮、xcode 主题），支持选中语句 / 光标所在语句执行、`Ctrl+Enter`（macOS 为 `Command+Enter`）执行或停止、SQL 格式化、库表字段与关键字补全。
+- **结果展示**：结果区采用多 Tab 模式，每次执行语句都会新增一个结果 Tab；基于 AG Grid，支持排序、过滤和分页（每页 10 行）；后端提供查询结果 CSV 导出接口。
+- **AI 助手**：右侧内嵌面板接入 Ollama，默认隐藏，展开后可与查询区同时操作；支持模型选择、多轮对话、把关注表的字段结构写入上下文、双击回答中的 SQL 代码块插入到编辑器；语音输入依赖浏览器 Web Speech API（建议使用 Chrome / Edge）。
+- **页面**：`/` 为查询工作台，`/history` 为查询历史占位页。
 
 ## 技术栈
 
 ### 前端
-- React 18
-- Redux Toolkit（状态管理）
-- React Router v6（路由）
-- Material-UI（UI 组件）
-- Ace Editor（SQL 编辑器）
-- AG Grid（数据表格）
+
+| 类别       | 依赖                                  |
+|----------|-------------------------------------|
+| 框架       | React 18、React Router v6            |
+| 状态管理     | Redux Toolkit、react-redux           |
+| UI       | Material-UI 5、Emotion               |
+| 编辑器 / 表格 | Ace Editor（`react-ace`）、AG Grid     |
+| 工具       | axios、`sql-formatter`               |
+| 构建       | Create React App（`react-scripts 5`） |
 
 ### 后端
-- Node.js + Express
-- REST API（已实现 mysql/Hive，待接入Spark）
+
+| 类别   | 依赖                                                    |
+|------|-------------------------------------------------------|
+| 服务框架 | Express 4、`cors`、`body-parser`                        |
+| 数据库  | `mysql2`、HiveServer2 Thrift（`hive-driver` + `thrift`） |
+| 工具   | `node-cache`、`json2csv`、`uuid`                        |
+
+后端无 ORM、无构建步骤，也没有自动化测试脚本。
+
+## 目录结构
+
+```text
+dot/
+├── backend/
+│   ├── config/db.js                # MySQL 连接池、Hive 连接与查询封装
+│   ├── controllers/tableController.js
+│   ├── models/tableModel.js        # 元数据查询 SQL
+│   ├── services/tableService.js    # 元数据聚合、缓存与收藏表 stub
+│   ├── routes/
+│   │   ├── table.js                # 库 / 表 / 字段元数据
+│   │   ├── query.js                # 提交、轮询、停止、导出
+│   │   ├── ollama.js               # AI 模型列表与生成
+│   │   ├── file.js                 # 模拟 SQL 收藏
+│   │   ├── user.js                 # 模拟用户信息
+│   │   └── engineRole.js           # 模拟引擎角色
+│   ├── test/                       # Hive 连接测试脚本
+│   ├── press-test.md               # 压测记录
+│   ├── server.js                   # 服务入口，端口 3001
+│   └── package.json
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── MainLayout.jsx      # 主布局与数据源切换
+│   │   │   ├── ResourceTree.jsx    # 左侧元数据树
+│   │   │   ├── SQLEditor.jsx       # SQL 编辑器、执行、格式化、补全
+│   │   │   ├── ResultTable.jsx     # AG Grid 结果表
+│   │   │   └── AIAssistant.jsx     # Ollama 对话与语音输入
+│   │   ├── pages/History.jsx       # 历史页占位
+│   │   ├── services/api.js         # axios 封装
+│   │   ├── constants/defaultSql.js # 各数据源默认 SQL
+│   │   ├── store/                  # Redux slices
+│   │   ├── App.js                  # 路由与 MUI 主题
+│   │   └── index.js                # 渲染入口
+│   ├── .env                        # GENERATE_SOURCEMAP=false
+│   └── package.json
+├── dot.bmp                         # 界面截图
+├── todo.MD                         # 功能清单与待办
+└── LICENSE                         # MIT
+```
+
+## 环境准备
+
+- **Node.js**：建议 16+（项目未配置 `engines` 强制版本）。
+- **MySQL**：默认连接 `localhost:3306`，使用 `root / pass`，默认库 `test`。
+- **HiveServer2**：使用 Hive 时需要在 `localhost:10000` 提供服务，当前代码使用 PLAIN 认证 `1211 / 1211`。
+- **Ollama**：使用 AI 功能时，需要本机运行 Ollama（默认 `http://localhost:11434`）并已拉取至少一个模型。
+- **浏览器**：语音输入建议使用 Chrome 或 Edge。
 
 ## 快速开始
 
-### 1. 生成项目代码
-
-确保已安装 Node.js（v16+），然后：
-
 ```bash
-git clone https://github.com/jybecnu163/sql-query-platform.git
+git clone https://github.com/jybecnu163/dot.git
+cd dot
+```
 
-cd sql-query-platform
+也可使用 SSH 地址：`git@github.com:jybecnu163/dot.git`。
 
-### 2. 启动后端
+### 1. 启动后端
+
 ```bash
 cd backend
 npm install
 npm start
 ```
-后端将运行在 http://localhost:3001
 
+后端运行在 <http://localhost:3001>。调试模式：
 
-### 3. 启动前端
-打开新的终端窗口：
+```bash
+npm run start:debug
+```
+
+### 2. 启动前端
+
+另开一个终端窗口：
 
 ```bash
 cd frontend
 npm install
 npm start
 ```
-前端将运行在 http://localhost:3000
 
-### 4. 访问应用
-浏览器打开 http://localhost:3000 即可使用。
+前端运行在 <http://localhost:3000>。浏览器打开该地址即可使用。
 
-### 5. 页面展示
-![示例图片](dot.bmp "效果图")
+![SQL 查询平台界面](dot.bmp)
 
-### 6.主要功能
-✅ 支持mysql和hive查询
-✅ 默认显示全库全表，双击表名后自动添加sql语句
-✅ 支持当前行和选定代码执行
-✅ 支持代码格式化
-✅ 结果分页展示
-✅ 支持AI辅助
-✅ 支持AI语音交互
+### 3. 构建前端
 
+```bash
+cd frontend
+npm run build
+```
 
-### 7. API 接口
-方法	路径	说明
-GET	/rest/table/showDatabases/:datasource	获取数据库列表
-GET	/rest/table/showTables/:datasource/:database	获取表列表
-POST	/rest/query/submit	提交 SQL 执行
-GET	/rest/query/result/:queryId	获取查询结果及状态
+产物输出到 `frontend/build/`。后端目前未配置静态资源托管，生产部署时需单独托管前端构建产物。
 
+## 配置说明
 
-### 8.项目结构
-text
-sql-query-platform/
-├── backend/                 # Node.js 后端
-│   ├── routes/              # API 路由
-│   ├── server.js            # 服务入口
-│   └── package.json
-├── frontend/                # React 前端
-│   ├── public/
-│   ├── src/
-│   │   ├── components/      # 可复用组件
-│   │   ├── pages/           # 页面组件
-│   │   ├── store/           # Redux 状态管理
-│   │   ├── services/        # API 调用封装
-│   │   ├── App.js
-│   │   └── index.js
-│   └── package.json
+当前版本没有统一的环境变量配置，相关参数需要在源码中修改：
 
-### 9.开发与扩展
-查询页分多tab
-数据展示页可排序
-数据下载
-数据源表字段展示
-查询语句或查询页面收藏
+| 配置项        | 位置                             | 默认值                                         |
+|------------|--------------------------------|---------------------------------------------|
+| 后端端口       | `backend/server.js`            | `3001`                                      |
+| 前端请求地址     | `frontend/src/services/api.js` | `http://localhost:3001`                     |
+| MySQL 连接   | `backend/config/db.js`         | `localhost:3306` / `root` / `pass` / `test` |
+| Hive 连接    | `backend/config/db.js`         | `localhost:10000` / PLAIN `1211:1211`       |
+| Ollama 地址  | `backend/routes/ollama.js`     | `http://localhost:11434`                    |
+| CORS       | `backend/server.js`            | `origin: true`，`credentials: true`          |
+| source map | `frontend/.env`                | `GENERATE_SOURCEMAP=false`                  |
 
-### 10.常见问题
-Q: 前端执行查询没有结果？
-A: 确认后端已启动且 baseURL 配置正确（frontend/src/services/api.js）。
+修改后端端口时，需要同步修改 `frontend/src/services/api.js` 中的 `baseURL`（以及 `backend/routes/user.js` 中的模拟 `role_bind_host` 返回值）。
 
-Q: 如何修改默认数据源？
-A: 在 frontend/src/store/slices/dataSlice.js 中修改 datasource 的初始值。
+## 使用说明
 
-Q: 如何支持更多 SQL 语言？
-A: // src/components/MainLayout.jsx 中下拉列表并后端新增查询引擎
+1. 在右上角选择数据源（`MySQL` 或 `Hive`）；顶部「数据源」按钮可收起/展开左侧资源树，「AI 助手」按钮可收起/展开右侧面板，拖动面板边缘可调整宽度。
+2. 左侧资源树双击数据库可展开；双击表名会在编辑器追加一条全字段 `SELECT`，并把该表加入 AI 上下文。
+3. 在编辑器中编写 SQL：
+   - 选中文本后执行：仅运行选中内容；
+   - 未选中时执行：运行光标所在分号语句；
+   - `Ctrl+Enter` / `Command+Enter`：执行；运行中再次按下则调用停止接口。
+4. 点击「格式化」可使用 `sql-formatter` 格式化 SQL。
+5. 每次执行都会新增一个结果 Tab，点击 Tab 可切换查看不同查询的结果，点击 Tab 上的关闭按钮可移除；当前结果在 AG Grid 中展示，支持排序、过滤和分页。
+6. 点击顶部「AI 助手」展开右侧面板，选择 Ollama 模型后对话；双击回答中的 SQL 代码块可插入到当前编辑器。
 
-### 11. 更新
-![TODO](todo.MD ':include')
+## API 接口
 
-### 12. License
-MIT
+后端统一前缀见 `backend/server.js`，以下为已挂载路由。
+
+| 模块   | 方法       | 路径                                                     | 说明                                                                              |
+|------|----------|--------------------------------------------------------|---------------------------------------------------------------------------------|
+| 元数据  | GET      | `/rest/table/showDatabases/:datasource`                | 获取数据库列表                                                                         |
+| 元数据  | GET      | `/rest/table/showTables/:datasource/:database`         | 获取表列表                                                                           |
+| 元数据  | GET      | `/rest/table/showColumns/:datasource/:database/:table` | 获取字段列表                                                                          |
+| 元数据  | GET      | `/rest/table/full-metadata/:datasource`                | 获取完整元数据（5 分钟缓存）                                                                 |
+| 元数据  | POST     | `/rest/table/saveonetable`                             | 收藏表（当前为 stub）                                                                   |
+| 元数据  | POST     | `/rest/table/deleteSavetable`                          | 取消收藏表（当前为 stub）                                                                 |
+| 查询   | POST     | `/rest/query/submit`                                   | 提交 SQL，返回 `queryId`                                                             |
+| 查询   | GET      | `/rest/query/result/:queryId`                          | 轮询任务状态、列名与数据                                                                    |
+| 查询   | GET      | `/rest/query/stop/:queryId`                            | 停止任务                                                                            |
+| 查询   | GET      | `/rest/query/export/:queryId`                          | 导出已完成任务的 CSV                                                                    |
+| AI   | GET      | `/rest/ollama/models`                                  | 获取 Ollama 模型列表                                                                  |
+| AI   | POST     | `/rest/ollama/generate`                                | 调用 Ollama 生成回答                                                                  |
+| 模拟收藏 | GET/POST | `/rest/file/*`                                         | `getallfile`、`saveonefile`、`updateonefile`、`getonefile/:id`、`deleteonefile/:id` |
+| 模拟用户 | GET      | `/rest/currentUser/*`                                  | `avatar`、`employeeCnName`、`role_bind_host`                                      |
+| 模拟角色 | GET      | `/rest/enginerole/*`                                   | `/`、`default`、`userRule`                                                        |
+
+提交查询示例：
+
+```json
+{
+  "hql": "SELECT * FROM articles LIMIT 15",
+  "datasource": "mysql",
+  "execMode": "HIVE",
+  "roleName": "default",
+  "isPersonal": false
+}
+```
+
+响应：
+
+```json
+{ "success": true, "data": { "id": 123, "sql": "SELECT * FROM articles LIMIT 15" } }
+```
+
+随后使用 `GET /rest/query/result/123` 轮询，直到 `currentStatus` 为 `FINISHED`、`FAILED` 或 `STOPPED`。
+
+## 已知限制
+
+- 查询任务保存在后端内存的 `Map` 中，进程重启后丢失；`queryId` 为 `0~9999` 的随机数，存在碰撞风险。
+- 停止查询只把任务状态改为 `STOPPED`，不会真正中断底层数据库查询。
+- Hive 每次查询都会新建连接与会话，尚未复用。
+- 元数据缓存 5 分钟，期间可能无法立即看到数据库结构变更。
+- 用户、SQL 收藏、引擎角色目前都是内存 mock；当前模拟用户为 `testuser` / `测试用户`，没有真实登录与权限校验。
+- 前端提交时 `execMode` 等字段硬编码为 `HIVE`；后端实际根据 `datasource` 选择 MySQL 或 Hive 执行器。
+- `/history` 页面仅为占位；CSV 导出只有后端接口，前端尚未接入下载按钮。
+- CORS 当前允许任意来源携带凭证，生产环境应收紧。
+- 语音输入依赖浏览器实现，不同浏览器 / 系统表现不一致。
+- 后端未托管前端构建产物，前后端需分别部署。
+
+更多待办与规划见 [todo.MD](todo.MD)，包括查询队列、SQL 语法检查、错误日志、查询历史、收藏夹、SQL 编辑器多查询标签页、数据源配置、CSV 导出界面和登录权限管理等。
+
+## License
+
+[MIT](LICENSE) © 2026 jybecnu163

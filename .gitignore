@@ -6,5 +6,8 @@ frontend/package-lock.json
 
 generate.js
 
-
+.idea
+.vscode
+.git
+.gitignore
 .github

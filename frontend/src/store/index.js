@@ -5,7 +5,6 @@ import dataReducer from './slices/dataSlice';
 import historyReducer from './slices/historySlice';
 import focusedTablesReducer from './slices/focusedTablesSlice';
 
-
 export default configureStore({
   reducer: {
     user: userReducer,
@@ -13,11 +12,5 @@ export default configureStore({
     data: dataReducer,
     history: historyReducer,
     focusedTables: focusedTablesReducer
-  }
-});
-
-window.addEventListener('error', (e) => {
-  if (e.message === 'ResizeObserver loop completed with undelivered notifications.') {
-    e.stopImmediatePropagation();
   }
 });

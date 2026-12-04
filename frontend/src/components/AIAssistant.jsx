@@ -1,17 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import {
-  Drawer, Box, Typography, Select, MenuItem, FormControl, InputLabel,
-  TextField, IconButton, List, ListItem, ListItemText, CircularProgress, Divider
+  Box, Typography, Select, MenuItem, FormControl, InputLabel,
+  TextField, IconButton, List, ListItem, ListItemText, CircularProgress, Divider, Chip, Tooltip
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import SendIcon from '@mui/icons-material/Send';
+import SmartToyIcon from '@mui/icons-material/SmartToy';
+import TableChartIcon from '@mui/icons-material/TableChart';
+import MicIcon from '@mui/icons-material/Mic';
+import StopIcon from '@mui/icons-material/Stop';
 import api from '../services/api';
 import { appendSqlToCurrent } from '../store/slices/mainSlice';
 import { clearAll, removeTable } from '../store/slices/focusedTablesSlice';
-import MicIcon from '@mui/icons-material/Mic';      // 新增
-import StopIcon from '@mui/icons-material/Stop';    // 新增
-// // 检查浏览器是否支持语音识别
+
+// 检查浏览器是否支持语音识别
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsSpeechRecognition = !!SpeechRecognition;
 
@@ -58,7 +61,6 @@ const AIAssistant = ({ open, onClose }) => {
     }
   }, [open, selectedModel]);
 
-
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef(null);
 
@@ -66,14 +68,14 @@ const AIAssistant = ({ open, onClose }) => {
   useEffect(() => {
     if (!supportsSpeechRecognition) return;
     const recognition = new SpeechRecognition();
-    recognition.continuous = false;      // 单次识别
-    recognition.interimResults = false;  // 只返回最终结果
-    recognition.lang = 'zh-CN';          // 中文
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.lang = 'zh-CN';
     recognition.maxAlternatives = 1;
 
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript;
-      setInput(prev => prev + transcript); // 追加到输入框
+      setInput(prev => prev + transcript);
       setIsListening(false);
     };
 
@@ -124,7 +126,6 @@ const AIAssistant = ({ open, onClose }) => {
     setInput('');
     setLoading(true);
 
-    // 构建对话上下文（包含历史消息）
     const history = [...messages, userMsg];
     let prompt = '';
     for (const msg of history) {
@@ -142,8 +143,7 @@ const AIAssistant = ({ open, onClose }) => {
         system: systemPrompt,
       });
       const aiContent = response.data.response;
-      const assistantMsg = { role: 'assistant', content: aiContent };
-      setMessages(prev => [...prev, assistantMsg]);
+      setMessages(prev => [...prev, { role: 'assistant', content: aiContent }]);
     } catch (err) {
       console.error('AI 调用失败:', err);
       setMessages(prev => [...prev, { role: 'assistant', content: '抱歉，AI 服务暂时不可用，请稍后再试。' }]);
@@ -170,87 +170,176 @@ const AIAssistant = ({ open, onClose }) => {
   };
 
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} sx={{ '& .MuiDrawer-paper': { width: 400, p: 2 } }}>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-        <Typography variant="h6">AI 助手</Typography>
-        <IconButton onClick={onClose}><CloseIcon /></IconButton>
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', p: 2, boxSizing: 'border-box', overflow: 'hidden', bgcolor: 'background.paper' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2, flexShrink: 0 }}>
+        <Box sx={{
+          width: 34,
+          height: 34,
+          borderRadius: 2,
+          display: 'grid',
+          placeItems: 'center',
+          bgcolor: 'primary.light',
+          color: 'primary.dark'
+        }}>
+          <SmartToyIcon fontSize="small" />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>AI 助手</Typography>
+          <Typography variant="caption" color="text.secondary">双击回答中的 SQL 可插入编辑器</Typography>
+        </Box>
+        <Tooltip title="收起 AI 助手">
+          <IconButton onClick={onClose} aria-label="收起 AI 助手">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
       </Box>
-      <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-        <InputLabel>模型</InputLabel>
-        <Select value={selectedModel} label="模型" onChange={(e) => setSelectedModel(e.target.value)}>
+
+      <FormControl fullWidth size="small" sx={{ mb: 1.5, flexShrink: 0 }}>
+        <InputLabel>本地模型</InputLabel>
+        <Select value={selectedModel} label="本地模型" onChange={(e) => setSelectedModel(e.target.value)}>
           {models.map(m => <MenuItem key={m.name} value={m.name}>{m.name}</MenuItem>)}
         </Select>
       </FormControl>
 
-
-
-      <List sx={{ flexGrow: 1, overflow: 'auto', maxHeight: 'calc(100vh - 380px)', mt: 1 }}>
-        {messages.map((msg, idx) => (
-          <ListItem key={idx} alignItems="flex-start" sx={{ flexDirection: 'column', bgcolor: msg.role === 'user' ? '#f5f5f5' : 'white', borderRadius: 2, mb: 1 }}>
-            <Typography variant="subtitle2" color="primary">{msg.role === 'user' ? '我' : 'AI'}</Typography>
-            <ListItemText
-              primary={msg.content.split('\n').map((line, i) => <span key={i}>{line}<br /></span>)}
-              onDoubleClick={() => handleDoubleClick(msg.content)}
-              sx={{ cursor: 'pointer', whiteSpace: 'pre-wrap' }}
-            />
-          </ListItem>
-        ))}
-        {loading && (
-          <ListItem>
-            <CircularProgress size={24} />
-            <Typography variant="body2" sx={{ ml: 2 }}>AI 正在思考...</Typography>
-          </ListItem>
-        )}
-        <div ref={messagesEndRef} />
-      </List>
-
-
-      <Divider sx={{ my: 1 }} />
-      <Box display="flex" justifyContent="space-between" alignItems="center">
-        <Typography variant="subtitle2">关注表列表</Typography>
-        <IconButton size="small" onClick={() => dispatch(clearAll())} title="清空全部">
-          <CloseIcon fontSize="small" />
-        </IconButton>
+      <Box sx={{
+        flex: 1,
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        borderRadius: 2,
+        border: '1px solid',
+        borderColor: 'divider',
+        bgcolor: '#F8FAFC',
+        overflow: 'hidden'
+      }}>
+        <List sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.25 }}>
+          {messages.length === 0 && !loading && (
+            <Box sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
+              <SmartToyIcon sx={{ fontSize: 32, color: 'text.disabled', mb: 1 }} />
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>开始和 AI 聊聊你的 SQL 需求</Typography>
+              <Typography variant="caption">例如：统计每个月的订单数量</Typography>
+            </Box>
+          )}
+          {messages.map((msg, idx) => {
+            const isUser = msg.role === 'user';
+            return (
+              <ListItem key={idx} sx={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start', px: 0, py: 0.5 }}>
+                <Box sx={{
+                  maxWidth: '88%',
+                  px: 1.5,
+                  py: 1,
+                  borderRadius: 2,
+                  bgcolor: isUser ? 'primary.main' : '#fff',
+                  color: isUser ? '#fff' : 'text.primary',
+                  border: isUser ? 0 : '1px solid',
+                  borderColor: 'divider',
+                  boxShadow: isUser ? 'none' : '0 1px 2px rgba(15,23,42,0.04)'
+                }}>
+                  <Typography variant="caption" sx={{ opacity: 0.75, display: 'block', mb: 0.5 }}>
+                    {isUser ? '我' : 'AI'}
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    component="div"
+                    sx={{ whiteSpace: 'pre-wrap', cursor: 'pointer', lineHeight: 1.65, fontSize: 13 }}
+                    onDoubleClick={() => handleDoubleClick(msg.content)}
+                  >
+                    {msg.content}
+                  </Typography>
+                </Box>
+              </ListItem>
+            );
+          })}
+          {loading && (
+            <ListItem sx={{ px: 0, py: 0.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 1.5, py: 1, borderRadius: 2, bgcolor: '#fff', border: '1px solid', borderColor: 'divider' }}>
+                <CircularProgress size={16} />
+                <Typography variant="body2" color="text.secondary">AI 正在思考...</Typography>
+              </Box>
+            </ListItem>
+          )}
+          <div ref={messagesEndRef} />
+        </List>
       </Box>
-      <List dense>
+
+      <Divider sx={{ my: 1.5, flexShrink: 0 }} />
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75, flexShrink: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+          <Typography variant="subtitle2">关注表</Typography>
+          <Chip label={focusedTables.length} size="small" color="primary" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
+        </Box>
+        <Tooltip title="清空全部">
+          <IconButton size="small" onClick={() => dispatch(clearAll())}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Box>
+      <List dense sx={{ maxHeight: 140, overflowY: 'auto', flexShrink: 0, mb: 1, p: 0, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
         {focusedTables.map(table => (
-          <ListItem key={`${table.database}.${table.tableName}`} sx={{ py: 0 }}>
-            <ListItemText primary={`${table.database}.${table.tableName}`} secondary={table.columns ? `${table.columns.length} 个字段` : '加载中...'} />
-            <IconButton edge="end" size="small" onClick={() => dispatch(removeTable({ database: table.database, tableName: table.tableName }))}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
+          <ListItem
+            key={`${table.database}.${table.tableName}`}
+            sx={{ py: 0.5, px: 1, borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
+          >
+            <TableChartIcon sx={{ fontSize: 16, mr: 1, color: 'primary.main' }} />
+            <ListItemText
+              primary={`${table.database}.${table.tableName}`}
+              secondary={table.columns ? `${table.columns.length} 个字段` : '加载中...'}
+              primaryTypographyProps={{ fontSize: 12 }}
+              secondaryTypographyProps={{ fontSize: 11 }}
+            />
+            <Tooltip title="移除关注">
+              <IconButton edge="end" size="small" onClick={() => dispatch(removeTable({ database: table.database, tableName: table.tableName }))}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           </ListItem>
         ))}
         {focusedTables.length === 0 && (
-          <Typography variant="body2" color="textSecondary" sx={{ p: 1 }}>
-            暂无关注表，请双击左侧资源树中的表添加。
-          </Typography>
+          <ListItem sx={{ py: 1.25, px: 1.5 }}>
+            <Typography variant="caption" color="text.secondary">暂无关注表，请双击左侧资源树中的表添加。</Typography>
+          </ListItem>
         )}
       </List>
-      <Divider sx={{ my: 1 }} />
-      <Box display="flex" gap={1} mt={2}>
+      <Divider sx={{ my: 1, flexShrink: 0 }} />
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-end', flexShrink: 0, p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: '#FCFDFE' }}>
         <TextField
           fullWidth
           size="small"
-          variant="outlined"
+          variant="standard"
+          InputProps={{ disableUnderline: true }}
           placeholder="输入问题或 SQL 需求..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              sendMessage();
+            }
+          }}
           disabled={loading}
+          sx={{ '& .MuiInputBase-input': { fontSize: 13 } }}
         />
-        <IconButton
-          color={isListening ? 'error' : 'primary'}
-          onClick={toggleListening}
-          disabled={loading}
-        >
-          {isListening ? <StopIcon /> : <MicIcon />}
-        </IconButton>
-        <IconButton color="primary" onClick={sendMessage} disabled={loading}>
-          <SendIcon />
-        </IconButton>
+        <Tooltip title={isListening ? '停止录音' : '语音输入'}>
+          <IconButton
+            color={isListening ? 'error' : 'primary'}
+            onClick={toggleListening}
+            disabled={loading}
+            sx={{ border: '1px solid', borderColor: 'divider', bgcolor: '#fff' }}
+          >
+            {isListening ? <StopIcon fontSize="small" /> : <MicIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+        <Tooltip title="发送">
+          <IconButton
+            onClick={sendMessage}
+            disabled={loading}
+            sx={{ bgcolor: 'primary.main', color: '#fff', '&:hover': { bgcolor: 'primary.dark' } }}
+          >
+            <SendIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
       </Box>
-    </Drawer>
+    </Box>
   );
 };
 
