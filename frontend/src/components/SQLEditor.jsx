@@ -338,7 +338,7 @@ const SQLEditor = () => {
 
     return (
         <Box sx={{
-            height: 360,
+            height: 340,
             flexShrink: 0,
             display: 'flex',
             flexDirection: 'column',
@@ -396,7 +396,7 @@ const SQLEditor = () => {
                     onChange={handleChange}
                     fontSize={14}
                     width="100%"
-                    height="220px"
+                    height="200px"
                     showPrintMargin={false}
                     wrap={true}
                     setOptions={{enableBasicAutocompletion: true, enableLiveAutocompletion: true, wrap: true}}

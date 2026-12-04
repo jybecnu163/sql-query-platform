@@ -20,12 +20,12 @@ const mainSlice = createSlice({
   name: 'main',
   initialState,
   reducers: {
-    addQuery: (state) => {
+    addQuery: (state, action) => {
       const newTabId = state.tabId + 1;
       state.querys.push({
         tabId: newTabId,
         name: `查询-${newTabId}`,
-        sql: '',
+        sql: action.payload || '',
         tasks: [],
         activeTask: 0,
         isSaved: false,
@@ -35,6 +35,20 @@ const mainSlice = createSlice({
       state.tabId = newTabId;
     },
     changeTab: (state, action) => { state.activeIndex = action.payload; },
+    closeQuery: (state, action) => {
+      if (state.querys.length <= 1) return;
+      const tabId = action.payload;
+      const index = state.querys.findIndex(q => q.tabId === tabId);
+      if (index === -1) return;
+      state.querys.splice(index, 1);
+      if (state.activeIndex >= state.querys.length) {
+        state.activeIndex = state.querys.length - 1;
+      } else if (index < state.activeIndex) {
+        state.activeIndex -= 1;
+      } else if (index === state.activeIndex) {
+        state.activeIndex = Math.min(index, state.querys.length - 1);
+      }
+    },
     setActiveTask: (state, action) => {
       const query = state.querys[state.activeIndex];
       if (!query) return;
@@ -92,6 +106,6 @@ const mainSlice = createSlice({
   }
 });
 
-export const { addQuery, changeTab, setActiveTask, changeQuery, executeQuerySuccess,
+export const { addQuery, changeTab, closeQuery, setActiveTask, changeQuery, executeQuerySuccess,
   updateTaskResult, closeTask, appendSqlToCurrent } = mainSlice.actions;
 export default mainSlice.reducer;

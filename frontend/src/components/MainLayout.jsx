@@ -1,16 +1,18 @@
 // src/components/MainLayout.jsx
 import React, { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { AppBar, Box, Button, FormControl, MenuItem, Select, Toolbar, Tooltip, Typography } from '@mui/material';
+import { AppBar, Box, Button, FormControl, IconButton, MenuItem, Select, Tab, Tabs, Toolbar, Tooltip, Typography } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import ChatIcon from '@mui/icons-material/Chat';
 import StorageIcon from '@mui/icons-material/Storage';
+import AddIcon from '@mui/icons-material/Add';
+import CloseIcon from '@mui/icons-material/Close';
 import SQLEditor from './SQLEditor';
 import ResultTable from './ResultTable';
 import ResourceTree from './ResourceTree';
 import AIAssistant from './AIAssistant';
 import { setDatasource } from '../store/slices/dataSlice';
-import { changeQuery } from '../store/slices/mainSlice';
+import { addQuery, changeQuery, changeTab, closeQuery } from '../store/slices/mainSlice';
 import { DEFAULT_SQL } from '../constants/defaultSql';
 
 const MIN_LEFT_WIDTH = 200;
@@ -53,6 +55,8 @@ const ResizeHandle = ({ active, onMouseDown }) => (
 export default function MainLayout() {
   const dispatch = useDispatch();
   const datasource = useSelector(state => state.data.datasource);
+  const querys = useSelector(state => state.main.querys);
+  const activeQueryIndex = useSelector(state => state.main.activeIndex);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(false);
   const [leftWidth, setLeftWidth] = useState(280);
@@ -109,6 +113,10 @@ export default function MainLayout() {
 
   const handleDatasourceChange = (event) => {
     dispatch(setDatasource(event.target.value));
+  };
+
+  const handleAddQuery = () => {
+    dispatch(addQuery(DEFAULT_SQL[datasource] || ''));
   };
 
   return (
@@ -215,6 +223,58 @@ export default function MainLayout() {
         )}
 
         <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <Box sx={{
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            bgcolor: 'background.paper',
+            borderBottom: 1,
+            borderColor: 'divider',
+            pl: 1,
+            pr: 1
+          }}>
+            <Tabs
+              value={activeQueryIndex}
+              onChange={(_, value) => dispatch(changeTab(value))}
+              variant="scrollable"
+              scrollButtons="auto"
+              sx={{
+                flex: 1,
+                minHeight: 44,
+                '& .MuiTab-root': { minHeight: 44 },
+                '& .MuiTabs-indicator': { height: 3, borderRadius: '3px 3px 0 0' }
+              }}
+            >
+              {querys.map((query, index) => (
+                <Tab
+                  key={query.tabId}
+                  value={index}
+                  title={query.sql}
+                  label={query.name}
+                  icon={querys.length > 1 ? (
+                    <CloseIcon
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        dispatch(closeQuery(query.tabId));
+                      }}
+                      sx={{ fontSize: 14, ml: 0.5, '&:hover': { color: 'error.main' } }}
+                    />
+                  ) : null}
+                  iconPosition="end"
+                  sx={{
+                    minHeight: 44,
+                    textTransform: 'none',
+                    '&.Mui-selected': { color: 'primary.main', fontWeight: 700 }
+                  }}
+                />
+              ))}
+            </Tabs>
+            <Tooltip title="新建查询">
+              <IconButton size="small" onClick={handleAddQuery} sx={{ ml: 0.75, border: '1px solid', borderColor: 'divider' }}>
+                <AddIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
           <Box sx={{
             flex: 1,
             minHeight: 0,
