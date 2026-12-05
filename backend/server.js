@@ -8,36 +8,39 @@ const userRoutes = require('./routes/user');
 const engineRoleRoutes = require('./routes/engineRole');
 const ollamaRoutes = require('./routes/ollama')
 const authRoutes = require('./routes/auth');
+const { authenticate } = require('./routes/auth');
 const connectionRoutes = require('./routes/connections');
+const grantRoutes = require('./routes/grants');
 
 const app = express();
-// // 替换原有的 app.use(cors()) 为以下配置
-// app.use(cors({
-//   origin: 'http://localhost:3000',
-//   credentials: true,
-// }));
 
 app.use(cors({
-  origin: true,      // 动态返回请求的源
+  origin: true,
   credentials: true
 }));
 app.use(bodyParser.json());
 
+// 公共接口
 app.use('/rest/auth', authRoutes);
 app.use('/rest/connections', connectionRoutes);
 
-// 模拟登录用户
+// 需要登录的接口
+app.use('/rest/table', authenticate, tableRoutes);
+app.use('/rest/query', authenticate, queryRoutes);
+app.use('/rest/grants', authenticate, grantRoutes);
+
+// 其余 mock 接口保留默认用户
 app.use((req, res, next) => {
-  req.user = { employeeId: 'testuser', name: '测试用户' };
+  if (!req.user) {
+    req.user = { employeeId: 'testuser', username: 'testuser', name: '测试用户', role: 'developer' };
+  }
   next();
 });
 
-app.use('/rest/table', tableRoutes);
-app.use('/rest/query', queryRoutes);
 app.use('/rest/file', fileRoutes);
 app.use('/rest/currentUser', userRoutes);
 app.use('/rest/enginerole', engineRoleRoutes);
-app.use('/rest/ollama', ollamaRoutes);// 挂载 Ollama 路由
+app.use('/rest/ollama', ollamaRoutes);
 
 const PORT = 3001;
 app.listen(PORT, () => {

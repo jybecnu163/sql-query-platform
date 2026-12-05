@@ -1,10 +1,12 @@
 import React from 'react';
+import { useSelector } from 'react-redux';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import MainLayout from './components/MainLayout';
 import History from './pages/History';
 import Login from './pages/Login';
+import GrantManagement from './pages/GrantManagement';
 import { TOKEN_KEY } from './store/slices/userSlice';
 
 const theme = createTheme({
@@ -60,6 +62,13 @@ const RequireAuth = ({ children }) => {
   return token ? children : <Navigate to="/login" replace />;
 };
 
+const RequireAdmin = ({ children }) => {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const role = useSelector(state => state.user.role);
+  if (!token) return <Navigate to="/login" replace />;
+  return role === 'admin' ? children : <Navigate to="/" replace />;
+};
+
 function App() {
   return (
     <ThemeProvider theme={theme}>
@@ -69,6 +78,7 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<RequireAuth><MainLayout /></RequireAuth>} />
           <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
+          <Route path="/grants" element={<RequireAdmin><GrantManagement /></RequireAdmin>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

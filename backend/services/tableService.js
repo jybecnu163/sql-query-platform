@@ -1,6 +1,7 @@
 const tableModel = require('../models/tableModel');
 const NodeCache = require('node-cache');
 const { getConnectionType, resolveConnectionId } = require('../config/connections');
+const grantService = require('./grantService');
 
 const metadataCache = new NodeCache({ stdTTL: 300, checkperiod: 60 }); // 5分钟缓存
 
@@ -20,7 +21,7 @@ function normalizeHiveResult(resultSet, mapping) {
 }
 
 // 获取数据库列表
-exports.getDatabases = async (connectionId) => {
+exports.getDatabases = async (connectionId, username) => {
   const id = resolveConnectionId(connectionId);
   const type = resolveType(id);
   try {
@@ -33,7 +34,7 @@ exports.getDatabases = async (connectionId) => {
     } else {
       return { success: false, msg: `Unsupported connection: ${id}`, data: [] };
     }
-    return { success: true, data };
+    return { success: true, data: grantService.filterDatabases(username, id, data) };
   } catch (err) {
     console.error('getDatabases error:', err);
     return { success: false, msg: err.message, data: [] };
@@ -41,7 +42,7 @@ exports.getDatabases = async (connectionId) => {
 };
 
 // 获取表列表
-exports.getTables = async (connectionId, database) => {
+exports.getTables = async (connectionId, database, username) => {
   const id = resolveConnectionId(connectionId);
   const type = resolveType(id);
   try {
@@ -54,7 +55,7 @@ exports.getTables = async (connectionId, database) => {
     } else {
       return { success: false, msg: `Unsupported connection: ${id}`, data: [] };
     }
-    return { success: true, data };
+    return { success: true, data: grantService.filterTables(username, id, database, data) };
   } catch (err) {
     console.error('getTables error:', err);
     return { success: false, msg: err.message, data: [] };
@@ -62,9 +63,12 @@ exports.getTables = async (connectionId, database) => {
 };
 
 // 获取列信息
-exports.getColumns = async (connectionId, database, table) => {
+exports.getColumns = async (connectionId, database, table, username) => {
   const id = resolveConnectionId(connectionId);
   const type = resolveType(id);
+  if (!grantService.isTableAllowed(username, id, database, table)) {
+    return { success: true, data: [] };
+  }
   try {
     let data = [];
     if (type === 'mysql') {
@@ -144,8 +148,8 @@ async function getHiveFullMetadata(connectionId) {
   return result;
 }
 
-// 获取完整元数据（按连接 ID 隔离缓存）
-exports.getFullMetadata = async (connectionId) => {
+// 获取完整元数据（缓存原始数据，按当前用户过滤后返回）
+exports.getFullMetadata = async (connectionId, username) => {
   const id = resolveConnectionId(connectionId);
   const type = resolveType(id);
   if (!type) {
@@ -156,7 +160,7 @@ exports.getFullMetadata = async (connectionId) => {
   const cached = metadataCache.get(cacheKey);
   if (cached) {
     console.log(`[Cache hit] Returning cached metadata for ${id}`);
-    return { success: true, data: cached };
+    return { success: true, data: grantService.filterMetadata(username, id, cached) };
   }
 
   console.log(`[Cache miss] Fetching metadata for ${id} (${type})`);
@@ -165,7 +169,7 @@ exports.getFullMetadata = async (connectionId) => {
       ? await getMySQLFullMetadata(id)
       : await getHiveFullMetadata(id);
     metadataCache.set(cacheKey, data);
-    return { success: true, data };
+    return { success: true, data: grantService.filterMetadata(username, id, data) };
   } catch (err) {
     console.error('getFullMetadata error:', err);
     return { success: false, msg: err.message, data: [] };

@@ -8,13 +8,14 @@
 
 - **多地址数据库连接**：顶部下拉框展示后端注册的连接实例（如本地 / 远程 MySQL、Hive），切换后资源树、SQL 执行和 AI 上下文均使用对应连接；支持通过环境变量扩展连接。
 - **用户登录**：提供登录 / 退出界面与接口，使用内存 token 鉴权；主页面右上角展示当前用户、角色和在线状态。
+- **表授权管理**：管理员可通过 `/grants` 页面增删查改「用户 + 连接 + 数据库 + 表」授权，数据库/表字段支持逗号分隔多值、`*` / `?` 通配符与 `/正则/` 匹配；资源树只展示当前用户被授权的表。
 - **可调整布局**：左侧数据源面板默认显示、AI 助手面板默认隐藏；两者均可通过顶部按钮收起/展开，并支持拖拽调整宽度。SQL 编辑器与结果区之间也有可拖动分隔条，可调整两者高度。面板隐藏后，查询与结果区自动扩展填充空间。
 - **元数据浏览**：左侧资源树一次性加载全部库、表、字段（带 5 分钟缓存）；双击表名自动生成带别名的 `SELECT` 语句，并将该表加入 AI 关注表列表。
 - **查询工作区多标签页**：中间区域以 Tab 组织「SQL 编辑器 + 查询结果」，支持新建、切换和关闭多个查询工作区；每个工作区保留独立的 SQL、结果 Tab 与选中状态。
 - **SQL 编辑器**：基于 Ace Editor（MySQL 语法高亮、xcode 主题），支持选中语句 / 光标所在语句执行、`Ctrl+Enter`（macOS 为 `Command+Enter`）执行或停止、SQL 格式化、库表字段与关键字补全。
 - **结果展示**：结果区采用多 Tab 模式，每次执行语句都会新增一个结果 Tab；基于 AG Grid，支持排序、过滤和分页（每页 10 行）；后端提供查询结果 CSV 导出接口。
 - **AI 助手**：右侧内嵌面板接入 Ollama，默认隐藏，展开后可与查询区同时操作；支持模型选择、多轮对话、FIFO 任务队列（提交后可继续下达命令，后端依次执行并返回）、把关注表的字段结构写入上下文、双击回答中的 SQL 代码块插入到编辑器；语音输入依赖浏览器 Web Speech API（建议使用 Chrome / Edge）。
-- **页面**：`/` 为查询工作台，`/history` 为查询历史占位页。
+- **页面**：`/` 为查询工作台，`/grants` 为管理员表授权页，`/history` 为查询历史占位页。
 
 ## 技术栈
 
@@ -49,11 +50,14 @@ dot/
 │   ├── controllers/tableController.js
 │   ├── models/tableModel.js        # 元数据查询 SQL
 │   ├── services/tableService.js    # 元数据聚合、缓存与收藏表 stub
+│   ├── services/grantService.js    # 表授权持久化与元数据过滤
+│   ├── data/table-grants.json      # 首次运行时生成的表授权数据
 │   ├── routes/
 │   │   ├── table.js                # 库 / 表 / 字段元数据
 │   │   ├── query.js                # 提交、轮询、停止、导出
 │   │   ├── ollama.js               # AI 模型列表与生成
 │   │   ├── auth.js                 # 登录、当前用户与退出
+│   │   ├── grants.js               # 表授权 CRUD 与用户列表
 │   │   ├── connections.js          # 可用连接列表
 │   │   ├── file.js                 # 模拟 SQL 收藏
 │   │   ├── user.js                 # 模拟用户信息
@@ -72,6 +76,7 @@ dot/
 │   │   │   ├── ResultTable.jsx     # AG Grid 结果表
 │   │   │   └── AIAssistant.jsx     # Ollama 对话与语音输入
 │   │   ├── pages/Login.jsx         # 登录页
+│   │   ├── pages/GrantManagement.jsx # 表授权管理页
 │   │   ├── pages/History.jsx       # 历史页占位
 │   │   ├── services/api.js         # axios 封装
 │   │   ├── constants/defaultSql.js # 各数据源默认 SQL
@@ -178,6 +183,22 @@ Linux / macOS 使用 `export DB_CONNECTIONS='...'`。Hive 连接可使用扁平�
 4. 点击「格式化」可使用 `sql-formatter` 格式化 SQL。
 5. 点击中间区域右上角的 `+` 可新建查询工作区 Tab，每个 Tab 内都有独立的 SQL 编辑器和结果区。每次执行会在当前工作区的结果区新增一个结果 Tab，点击可切换查看，点击关闭按钮可移除；当前结果在 AG Grid 中展示，支持排序、过滤和分页。
 6. 点击顶部「AI 助手」展开右侧面板，选择 Ollama 模型后对话；提交任务后可继续输入下一条命令，面板顶部会显示任务队列和各任务状态，后端按提交顺序依次返回；双击回答中的 SQL 代码块可插入到当前编辑器。
+7. 管理员从右上角进入 `/grants` 页面配置表授权；非管理员只能看到授权范围内的库表。
+
+### 表授权匹配规则
+
+授权记录中「数据库」和「表」字段的匹配规则如下（用户名与连接 ID 仍为精确匹配或 `*`，表名匹配不区分大小写）：
+
+| 写法 | 含义 | 示例 |
+|------|------|------|
+| `*` 或留空 | 匹配全部 | 默认授权 |
+| `users` | 精确匹配 | 仅 `users` 表 |
+| `users,orders,im_*` | 逗号分隔多个规则，任一命中即授权 | 多表 + 通配 |
+| `im_*` | `*` 匹配任意长度字符 | `im_user`、`im_order_log` |
+| `im_u?er` | `?` 匹配单个字符 | `im_user` |
+| `/^im_/` | 两个 `/` 之间为 JavaScript 正则表达式 | 所有以 `im_` 开头的表 |
+
+正则可使用完整 JS 语法，例如 `/^ods_.*_(di|df)$/i`；无效正则会在后端记录警告并视为不匹配。修改授权后需重新登录或重新加载资源树才能生效。
 
 ## API 接口
 
@@ -202,6 +223,11 @@ Linux / macOS 使用 `export DB_CONNECTIONS='...'`。Hive 连接可使用扁平�
 | 认证   | POST     | `/rest/auth/login`                                     | 登录，返回 token 与用户信息                                                             |
 | 认证   | GET      | `/rest/auth/current`                                   | 根据 token 获取当前登录用户                                                                 |
 | 认证   | POST     | `/rest/auth/logout`                                    | 退出登录并销毁 token                                                                    |
+| 授权   | GET      | `/rest/grants`                                         | 查询表授权列表（管理员）                                                                      |
+| 授权   | GET      | `/rest/grants/users`                                   | 查询可授权用户列表（管理员）                                                                    |
+| 授权   | POST     | `/rest/grants`                                         | 新增表授权（管理员）                                                                        |
+| 授权   | PUT      | `/rest/grants/:id`                                     | 更新表授权（管理员）                                                                        |
+| 授权   | DELETE   | `/rest/grants/:id`                                     | 删除表授权（管理员）                                                                        |
 | 模拟收藏 | GET/POST | `/rest/file/*`                                         | `getallfile`、`saveonefile`、`updateonefile`、`getonefile/:id`、`deleteonefile/:id` |
 | 模拟用户 | GET      | `/rest/currentUser/*`                                  | `avatar`、`employeeCnName`、`role_bind_host`                                      |
 | 模拟角色 | GET      | `/rest/enginerole/*`                                   | `/`、`default`、`userRule`                                                        |
@@ -235,6 +261,8 @@ Linux / macOS 使用 `export DB_CONNECTIONS='...'`。Hive 连接可使用扁平�
 - 登录、SQL 收藏、引擎角色目前都是内存 mock；登录 token 保存在后端内存中，进程重启后失效，权限校验尚未接入真实业务体系。
 - 前端提交时 `execMode` 等字段仍硬编码为 `HIVE`；后端实际根据 `connectionId` 对应的连接类型选择 MySQL 或 Hive 执行器。
 - 连接列表不支持前端动态新增 / 编辑；修改连接需要调整配置文件或环境变量并重启后端。
+- 表授权目前只作用于资源树与元数据接口展示，不解析 SQL 语句阻止用户手动查询未授权表；正则匹配使用 JavaScript `RegExp`，过于复杂的表达式可能增加元数据过滤开销。
+- 管理员默认可见全部表；即使删除管理员授权记录，权限仍按管理员角色放行。
 - `/history` 页面仅为占位；CSV 导出只有后端接口，前端尚未接入下载按钮。
 - CORS 当前允许任意来源携带凭证，生产环境应收紧。
 - 语音输入依赖浏览器实现，不同浏览器 / 系统表现不一致。

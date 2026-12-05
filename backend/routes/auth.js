@@ -61,6 +61,22 @@ const getRequestUser = (req) => {
   return username ? USERS.find(user => user.username === username) : null;
 };
 
+const authenticate = (req, res, next) => {
+  const user = getRequestUser(req);
+  if (!user) {
+    return res.status(401).json({ success: false, message: '请先登录' });
+  }
+  req.user = toPublicUser(user);
+  next();
+};
+
+const listUsers = () => USERS.map(toPublicUser);
+
+const getUserByUsername = (username) => {
+  const user = USERS.find(item => item.username === username);
+  return user ? toPublicUser(user) : null;
+};
+
 // 登录
 router.post('/login', (req, res) => {
   const { username, password } = req.body || {};
@@ -102,3 +118,7 @@ router.post('/logout', (req, res) => {
 });
 
 module.exports = router;
+module.exports.authenticate = authenticate;
+module.exports.getRequestUser = getRequestUser;
+module.exports.listUsers = listUsers;
+module.exports.getUserByUsername = getUserByUsername;

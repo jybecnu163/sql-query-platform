@@ -1,11 +1,12 @@
-// controllers\tableController.js
+// controllers/tableController.js
 const tableService = require('../services/tableService');
- 
-// 新增：获取完整元数据
+
+const currentUsername = (req) => req.user?.username;
+
 exports.getFullMetadata = async (req, res, next) => {
   try {
     const { datasource } = req.params;
-    const result = await tableService.getFullMetadata(datasource);
+    const result = await tableService.getFullMetadata(datasource, currentUsername(req));
     res.json(result);
   } catch (err) {
     console.error('Controller error:', err);
@@ -16,7 +17,7 @@ exports.getFullMetadata = async (req, res, next) => {
 exports.showDatabases = async (req, res, next) => {
   try {
     const { datasource } = req.params;
-    const result = await tableService.getDatabases(datasource);
+    const result = await tableService.getDatabases(datasource, currentUsername(req));
     res.json(result);
   } catch (err) {
     console.error('Controller error:', err);
@@ -27,7 +28,7 @@ exports.showDatabases = async (req, res, next) => {
 exports.showTables = async (req, res, next) => {
   try {
     const { datasource, database } = req.params;
-    const result = await tableService.getTables(datasource, database);
+    const result = await tableService.getTables(datasource, database, currentUsername(req));
     res.json(result);
   } catch (err) {
     console.error('Controller error:', err);
@@ -38,7 +39,7 @@ exports.showTables = async (req, res, next) => {
 exports.showColumns = async (req, res, next) => {
   try {
     const { datasource, database, table } = req.params;
-    const result = await tableService.getColumns(datasource, database, table);
+    const result = await tableService.getColumns(datasource, database, table, currentUsername(req));
     res.json(result);
   } catch (err) {
     console.error('Controller error:', err);

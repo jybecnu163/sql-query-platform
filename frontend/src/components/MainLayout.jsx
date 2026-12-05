@@ -9,6 +9,7 @@ import StorageIcon from '@mui/icons-material/Storage';
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import LogoutIcon from '@mui/icons-material/Logout';
+import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 import SQLEditor from './SQLEditor';
 import ResultTable from './ResultTable';
 import ResourceTree from './ResourceTree';
@@ -253,6 +254,24 @@ export default function MainLayout() {
               AI 助手
             </Button>
           </Tooltip>
+          {currentUser?.role === 'admin' && (
+            <Tooltip title="表授权管理">
+              <Button
+                size="small"
+                color="inherit"
+                startIcon={<AdminPanelSettingsIcon />}
+                onClick={() => navigate('/grants')}
+                sx={{
+                  color: '#fff',
+                  px: 1.5,
+                  bgcolor: 'rgba(255,255,255,0.08)',
+                  '&:hover': { bgcolor: 'rgba(255,255,255,0.26)' }
+                }}
+              >
+                表授权
+              </Button>
+            </Tooltip>
+          )}
           <Box
             sx={{
               width: 36,
