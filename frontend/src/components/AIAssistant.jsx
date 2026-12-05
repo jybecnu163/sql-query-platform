@@ -30,6 +30,8 @@ const createRequestId = () => `${Date.now()}-${Math.random().toString(36).slice(
 const AIAssistant = ({ open, onClose }) => {
   const dispatch = useDispatch();
   const datasource = useSelector(state => state.data.datasource);
+  const connections = useSelector(state => state.data.connections);
+  const connectionLabel = connections.find(item => item.id === datasource)?.name || datasource;
   const focusedTables = useSelector(state => state.focusedTables.tables);
   const [models, setModels] = useState([]);
   const [selectedModel, setSelectedModel] = useState('');
@@ -48,7 +50,7 @@ const AIAssistant = ({ open, onClose }) => {
     if (focusedTables.length === 0) {
       return '当前没有关注任何表。请双击左侧资源树中的表来添加关注。';
     }
-    let text = `当前数据源: ${datasource.toUpperCase()}\n关注的表结构如下:\n`;
+    let text = `当前数据源: ${connectionLabel}\n关注的表结构如下:\n`;
     for (const table of focusedTables) {
       text += `数据库: ${table.database}, 表: ${table.tableName}\n`;
       if (table.columns && table.columns.length) {

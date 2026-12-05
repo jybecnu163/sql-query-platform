@@ -1,7 +1,10 @@
 import { createSlice } from '@reduxjs/toolkit';
 
 const initialState = {
-  datasource: 'mysql',
+  // 连接 ID，例如 mysql_local / mysql_prod / hive_local
+  datasource: 'mysql_local',
+  connections: [],
+  connectionsLoaded: false,
   elementData: [],               // [{ database }]
   favoriteTreeData: [],
   tablesData: {},               // { database: [tableName1, tableName2, ...] }
@@ -14,12 +17,21 @@ const dataSlice = createSlice({
   initialState,
   reducers: {
     setDatasource: (state, action) => { state.datasource = action.payload; },
+    setConnections: (state, action) => {
+      state.connections = action.payload || [];
+      state.connectionsLoaded = true;
+      if (
+        state.connections.length > 0 &&
+        !state.connections.some(item => item.id === state.datasource)
+      ) {
+        state.datasource = state.connections[0].id;
+      }
+    },
     setElementData: (state, action) => { state.elementData = action.payload; },
     setSelectedTable: (state, action) => { state.selectedTable = action.payload; },
 
-    // 批量设置完整元数据（来自 /full-metadata）
     setFullMetadata: (state, action) => {
-      const metadata = action.payload; // [{ name, tables: [{ name, columns }] }]
+      const metadata = action.payload;
       const databases = metadata.map(db => ({ database: db.name }));
       const tablesData = {};
       const columnsData = {};
@@ -27,8 +39,7 @@ const dataSlice = createSlice({
         const dbName = db.name;
         tablesData[dbName] = db.tables.map(t => t.name);
         for (const tbl of db.tables) {
-          const key = `${dbName}.${tbl.name}`;
-          columnsData[key] = tbl.columns;
+          columnsData[`${dbName}.${tbl.name}`] = tbl.columns;
         }
       }
       state.elementData = databases;
@@ -53,6 +64,7 @@ const dataSlice = createSlice({
 
 export const {
   setDatasource,
+  setConnections,
   setElementData,
   setSelectedTable,
   setFullMetadata,

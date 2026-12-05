@@ -1,6 +1,10 @@
 const tableModel = require('../models/tableModel');
 const NodeCache = require('node-cache');
+const { getConnectionType, resolveConnectionId } = require('../config/connections');
+
 const metadataCache = new NodeCache({ stdTTL: 300, checkperiod: 60 }); // 5分钟缓存
+
+const resolveType = (connectionId) => getConnectionType(resolveConnectionId(connectionId));
 
 // 将 Hive 的原始结果（字符串或数组）统一转换成 array
 function normalizeHiveResult(resultSet, mapping) {
@@ -16,16 +20,18 @@ function normalizeHiveResult(resultSet, mapping) {
 }
 
 // 获取数据库列表
-exports.getDatabases = async (datasource) => {
+exports.getDatabases = async (connectionId) => {
+  const id = resolveConnectionId(connectionId);
+  const type = resolveType(id);
   try {
     let data = [];
-    if (datasource === 'mysql') {
-      data = await tableModel.getMySQLDatabases();
-    } else if (datasource === 'hive') {
-      const raw = await tableModel.getHiveDatabases();
+    if (type === 'mysql') {
+      data = await tableModel.getMySQLDatabases(id);
+    } else if (type === 'hive') {
+      const raw = await tableModel.getHiveDatabases(id);
       data = normalizeHiveResult(raw, db => ({ database: db }));
     } else {
-      data = [];
+      return { success: false, msg: `Unsupported connection: ${id}`, data: [] };
     }
     return { success: true, data };
   } catch (err) {
@@ -35,16 +41,18 @@ exports.getDatabases = async (datasource) => {
 };
 
 // 获取表列表
-exports.getTables = async (datasource, database) => {
+exports.getTables = async (connectionId, database) => {
+  const id = resolveConnectionId(connectionId);
+  const type = resolveType(id);
   try {
     let data = [];
-    if (datasource === 'mysql') {
-      data = await tableModel.getMySQLTables(database);
-    } else if (datasource === 'hive') {
-      const raw = await tableModel.getHiveTables(database);
+    if (type === 'mysql') {
+      data = await tableModel.getMySQLTables(id, database);
+    } else if (type === 'hive') {
+      const raw = await tableModel.getHiveTables(id, database);
       data = normalizeHiveResult(raw, tbl => ({ table: tbl }));
     } else {
-      data = [];
+      return { success: false, msg: `Unsupported connection: ${id}`, data: [] };
     }
     return { success: true, data };
   } catch (err) {
@@ -54,13 +62,15 @@ exports.getTables = async (datasource, database) => {
 };
 
 // 获取列信息
-exports.getColumns = async (datasource, database, table) => {
+exports.getColumns = async (connectionId, database, table) => {
+  const id = resolveConnectionId(connectionId);
+  const type = resolveType(id);
   try {
     let data = [];
-    if (datasource === 'mysql') {
-      data = await tableModel.getMySQLColumns(database, table);
-    } else if (datasource === 'hive') {
-      const raw = await tableModel.getHiveColumns(database, table);
+    if (type === 'mysql') {
+      data = await tableModel.getMySQLColumns(id, database, table);
+    } else if (type === 'hive') {
+      const raw = await tableModel.getHiveColumns(id, database, table);
       if (typeof raw === 'string') {
         data = raw.split('\n')
           .filter(line => line.trim().length > 0 && !line.includes('#'))
@@ -76,7 +86,7 @@ exports.getColumns = async (datasource, database, table) => {
         }));
       }
     } else {
-      data = [];
+      return { success: false, msg: `Unsupported connection: ${id}`, data: [] };
     }
     return { success: true, data };
   } catch (err) {
@@ -85,9 +95,7 @@ exports.getColumns = async (datasource, database, table) => {
   }
 };
 
-// 收藏相关（模拟业务）
 exports.saveOneTable = async (tableInfo) => {
-  // 此处可加入数据库持久化逻辑
   return { success: true, msg: '收藏成功' };
 };
 
@@ -95,90 +103,67 @@ exports.deleteSaveTable = async (tableInfo) => {
   return { success: true, msg: '取消收藏成功' };
 };
 
-/**
- * 获取 MySQL 完整元数据（所有数据库、表、字段）
- * 直接从 Model 层一次性获取，避免循环调用
- */
-async function getMySQLFullMetadata() {
-  const rows = await tableModel.getMySQLFullMetadata();
-  // rows 应为 [{ db, table, column, type }] 结构，需要分组
-  const map = new Map(); // db -> { name: db, tables: Map }
+async function getMySQLFullMetadata(connectionId) {
+  const rows = await tableModel.getMySQLFullMetadata(connectionId);
+  const map = new Map();
   for (const row of rows) {
     const { db, table, column, type } = row;
-    if (!map.has(db)) {
-      map.set(db, { name: db, tables: new Map() });
-    }
+    if (!map.has(db)) map.set(db, { name: db, tables: new Map() });
     const dbObj = map.get(db);
-    if (!dbObj.tables.has(table)) {
-      dbObj.tables.set(table, { name: table, columns: [] });
-    }
-    const tableObj = dbObj.tables.get(table);
-    tableObj.columns.push({ name: column, type });
+    if (!dbObj.tables.has(table)) dbObj.tables.set(table, { name: table, columns: [] });
+    dbObj.tables.get(table).columns.push({ name: column, type });
   }
-  // 转换为前端期望格式
-  const result = [];
-  for (const dbObj of map.values()) {
-    result.push({
-      name: dbObj.name,
-      tables: Array.from(dbObj.tables.values()).map(tbl => ({
-        name: tbl.name,
-        columns: tbl.columns
-      }))
-    });
-  }
-  return result;
+  return Array.from(map.values()).map(dbObj => ({
+    name: dbObj.name,
+    tables: Array.from(dbObj.tables.values()).map(tbl => ({
+      name: tbl.name,
+      columns: tbl.columns
+    }))
+  }));
 }
 
-/**
- * 获取 Hive 完整元数据（所有数据库、表、字段）
- * Hive 无法一次性获取，需逐库查询，但数量少，可接受
- */
-async function getHiveFullMetadata() {
-  const databasesResult = await exports.getDatabases('hive');
+async function getHiveFullMetadata(connectionId) {
+  const databasesResult = await exports.getDatabases(connectionId);
   if (!databasesResult.success) throw new Error(databasesResult.msg);
   const databases = databasesResult.data.map(d => d.database);
   const result = [];
   for (const dbName of databases) {
-    const tablesResult = await exports.getTables('hive', dbName);
+    const tablesResult = await exports.getTables(connectionId, dbName);
     if (!tablesResult.success) continue;
     const tables = tablesResult.data.map(t => t.table);
     const dbObj = { name: dbName, tables: [] };
     for (const tableName of tables) {
-      const columnsResult = await exports.getColumns('hive', dbName, tableName);
-      if (columnsResult.success) {
-        dbObj.tables.push({
-          name: tableName,
-          columns: columnsResult.data
-        });
-      } else {
-        dbObj.tables.push({ name: tableName, columns: [] });
-      }
+      const columnsResult = await exports.getColumns(connectionId, dbName, tableName);
+      dbObj.tables.push({
+        name: tableName,
+        columns: columnsResult.success ? columnsResult.data : []
+      });
     }
     result.push(dbObj);
   }
   return result;
 }
 
-/**
- * 获取完整元数据（带缓存）
- * @param {string} datasource 'mysql' 或 'hive'
- */
-exports.getFullMetadata = async (datasource) => {
-  const cacheKey = `full_metadata_${datasource}`;
-  let data = metadataCache.get(cacheKey);
-  if (data) {
-    console.log(`[Cache hit] Returning cached metadata for ${datasource}`);
-    return { success: true, data };
+// 获取完整元数据（按连接 ID 隔离缓存）
+exports.getFullMetadata = async (connectionId) => {
+  const id = resolveConnectionId(connectionId);
+  const type = resolveType(id);
+  if (!type) {
+    return { success: false, msg: `Unsupported connection: ${id}`, data: [] };
   }
-  console.log(`[Cache miss] Fetching metadata for ${datasource} from database`);
+
+  const cacheKey = `full_metadata_${id}`;
+  const cached = metadataCache.get(cacheKey);
+  if (cached) {
+    console.log(`[Cache hit] Returning cached metadata for ${id}`);
+    return { success: true, data: cached };
+  }
+
+  console.log(`[Cache miss] Fetching metadata for ${id} (${type})`);
   try {
-    if (datasource === 'mysql') {
-      data = await getMySQLFullMetadata();
-    } else if (datasource === 'hive') {
-      data = await getHiveFullMetadata();
-    } else {
-      return { success: false, msg: `Unsupported datasource: ${datasource}`, data: [] };
-    }
+    const data = type === 'mysql'
+      ? await getMySQLFullMetadata(id)
+      : await getHiveFullMetadata(id);
     metadataCache.set(cacheKey, data);
     return { success: true, data };
   } catch (err) {

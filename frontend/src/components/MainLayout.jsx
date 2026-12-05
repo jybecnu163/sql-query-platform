@@ -13,9 +13,9 @@ import SQLEditor from './SQLEditor';
 import ResultTable from './ResultTable';
 import ResourceTree from './ResourceTree';
 import AIAssistant from './AIAssistant';
-import { setDatasource } from '../store/slices/dataSlice';
+import { setConnections, setDatasource } from '../store/slices/dataSlice';
 import { addQuery, changeQuery, changeTab, closeQuery } from '../store/slices/mainSlice';
-import { DEFAULT_SQL } from '../constants/defaultSql';
+import { getDefaultSql } from '../constants/defaultSql';
 import api from '../services/api';
 import { clearCredentials, setCredentials, TOKEN_KEY } from '../store/slices/userSlice';
 
@@ -92,6 +92,8 @@ export default function MainLayout() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const datasource = useSelector(state => state.data.datasource);
+  const connections = useSelector(state => state.data.connections);
+  const connectionType = connections.find(item => item.id === datasource)?.type;
   const currentUser = useSelector(state => state.user.currentUser);
   const querys = useSelector(state => state.main.querys);
   const activeQueryIndex = useSelector(state => state.main.activeIndex);
@@ -103,13 +105,17 @@ export default function MainLayout() {
   const [resizing, setResizing] = useState(null);
   const resizeRef = useRef({ side: null, startX: 0, startY: 0, startWidth: 0, startHeight: 0 });
 
-  // 当数据源切换时，将当前活动标签页的 SQL 改为对应默认值
+  // 加载后端注册的连接列表
   useEffect(() => {
-    const defaultSql = DEFAULT_SQL[datasource];
-    if (defaultSql) {
-      dispatch(changeQuery(defaultSql));
-    }
-  }, [datasource, dispatch]);
+    api.get('/rest/connections')
+      .then(res => dispatch(setConnections(res.data.data || [])))
+      .catch(err => console.error('加载数据库连接失败:', err));
+  }, [dispatch]);
+
+  // 切换连接时重置当前标签页 SQL
+  useEffect(() => {
+    dispatch(changeQuery(getDefaultSql(datasource, connectionType)));
+  }, [connectionType, datasource, dispatch]);
 
   // 校验登录态；token 不存在或已失效时回到登录页
   useEffect(() => {
@@ -181,8 +187,15 @@ export default function MainLayout() {
     dispatch(setDatasource(event.target.value));
   };
 
+  const connectionOptions = connections.length > 0
+    ? connections
+    : [
+      { id: 'mysql_local', name: '本地 MySQL', type: 'mysql' },
+      { id: 'hive_local', name: '本地 Hive', type: 'hive' }
+    ];
+
   const handleAddQuery = () => {
-    dispatch(addQuery(DEFAULT_SQL[datasource] || ''));
+    dispatch(addQuery(getDefaultSql(datasource, connectionType)));
   };
 
   const handleLogout = async () => {
@@ -314,8 +327,11 @@ export default function MainLayout() {
                 '& .MuiSvgIcon-root': { color: '#fff' }
               }}
             >
-              <MenuItem value="mysql">MySQL</MenuItem>
-              <MenuItem value="hive">Hive</MenuItem>
+              {connectionOptions.map(connection => (
+                <MenuItem key={connection.id} value={connection.id}>
+                  {connection.name}
+                </MenuItem>
+              ))}
             </Select>
           </FormControl>
         </Toolbar>

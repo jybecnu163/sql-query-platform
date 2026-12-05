@@ -2,11 +2,11 @@
 
 一个基于 React + Node.js/Express 的本地 Web SQL 查询工具，支持 MySQL / Hive 数据源浏览、SQL 编辑与执行、结果表格展示，并可接入本地 Ollama 模型辅助生成 SQL。
 
-> 当前项目以本地开发 / 内部工具为主：连接参数、端口等配置以硬编码为主，查询任务和部分业务数据保存在内存中；登录使用演示账号与内存 token，权限仍为模拟实现。使用前请先阅读「配置说明」和「已知限制」。
+> 当前项目以本地开发 / 内部工具为主：数据库连接可通过配置文件与 `DB_CONNECTIONS` 环境变量注册，端口等参数仍以源码配置为主；查询任务和部分业务数据保存在内存中；登录使用演示账号与内存 token，权限仍为模拟实现。使用前请先阅读「配置说明」和「已知限制」。
 
 ## 功能特性
 
-- **多数据源**：顶部切换 `MySQL` / `Hive`，默认数据源为 `mysql`；切换数据源时会重置为对应的默认 SQL。
+- **多地址数据库连接**：顶部下拉框展示后端注册的连接实例（如本地 / 远程 MySQL、Hive），切换后资源树、SQL 执行和 AI 上下文均使用对应连接；支持通过环境变量扩展连接。
 - **用户登录**：提供登录 / 退出界面与接口，使用内存 token 鉴权；主页面右上角展示当前用户、角色和在线状态。
 - **可调整布局**：左侧数据源面板默认显示、AI 助手面板默认隐藏；两者均可通过顶部按钮收起/展开，并支持拖拽调整宽度。SQL 编辑器与结果区之间也有可拖动分隔条，可调整两者高度。面板隐藏后，查询与结果区自动扩展填充空间。
 - **元数据浏览**：左侧资源树一次性加载全部库、表、字段（带 5 分钟缓存）；双击表名自动生成带别名的 `SELECT` 语句，并将该表加入 AI 关注表列表。
@@ -44,7 +44,8 @@
 ```text
 dot/
 ├── backend/
-│   ├── config/db.js                # MySQL 连接池、Hive 连接与查询封装
+│   ├── config/connections.js       # 数据库连接注册表与环境变量扩展
+│   ├── config/db.js                # 按连接 ID 创建 MySQL 连接池与 Hive 执行器
 │   ├── controllers/tableController.js
 │   ├── models/tableModel.js        # 元数据查询 SQL
 │   ├── services/tableService.js    # 元数据聚合、缓存与收藏表 stub
@@ -53,6 +54,7 @@ dot/
 │   │   ├── query.js                # 提交、轮询、停止、导出
 │   │   ├── ollama.js               # AI 模型列表与生成
 │   │   ├── auth.js                 # 登录、当前用户与退出
+│   │   ├── connections.js          # 可用连接列表
 │   │   ├── file.js                 # 模拟 SQL 收藏
 │   │   ├── user.js                 # 模拟用户信息
 │   │   └── engineRole.js           # 模拟引擎角色
@@ -139,23 +141,35 @@ npm run build
 
 ## 配置说明
 
-当前版本没有统一的环境变量配置，相关参数需要在源码中修改：
+数据库连接在 `backend/config/connections.js` 注册，默认包含 `mysql_local` 与 `hive_local`。可通过环境变量 `DB_CONNECTIONS` 追加或覆盖连接，密码等敏感信息建议放在环境变量中。
 
-| 配置项        | 位置                             | 默认值                                         |
-|------------|--------------------------------|---------------------------------------------|
-| 后端端口       | `backend/server.js`            | `3001`                                      |
-| 前端请求地址     | `frontend/src/services/api.js` | `http://localhost:3001`                     |
-| MySQL 连接   | `backend/config/db.js`         | `localhost:3306` / `root` / `pass` / `test` |
-| Hive 连接    | `backend/config/db.js`         | `localhost:10000` / PLAIN `1211:1211`       |
-| Ollama 地址  | `backend/routes/ollama.js`     | `http://localhost:11434`                    |
-| CORS       | `backend/server.js`            | `origin: true`，`credentials: true`          |
-| source map | `frontend/.env`                | `GENERATE_SOURCEMAP=false`                  |
+| 配置项          | 位置                                 | 默认值 / 说明                                                     |
+|--------------|------------------------------------|----------------------------------------------------------------|
+| 后端端口         | `backend/server.js`                | `3001`                                                         |
+| 前端请求地址       | `frontend/src/services/api.js`     | `http://localhost:3001`                                        |
+| 连接注册表        | `backend/config/connections.js`    | `mysql_local` / `hive_local`                                   |
+| 扩展连接         | 环境变量 `DB_CONNECTIONS`             | JSON 字符串，键为连接 ID，可覆盖默认连接                                    |
+| 默认 MySQL 参数   | `MYSQL_HOST/PORT/USER/PASSWORD/DATABASE` | `localhost:3306` / `root` / `pass` / `test`                   |
+| 默认 Hive 参数    | `HIVE_HOST/PORT/USERNAME/PASSWORD/DATABASE` | `localhost:10000` / PLAIN `1211:1211` / `default`             |
+| Ollama 地址      | `backend/routes/ollama.js`         | `http://localhost:11434`                                       |
+| CORS           | `backend/server.js`                | `origin: true`，`credentials: true`                            |
+| source map     | `frontend/.env`                    | `GENERATE_SOURCEMAP=false`                                     |
+
+追加远程连接的示例（PowerShell）：
+
+```powershell
+$env:DB_CONNECTIONS='{"mysql_prod":{"id":"mysql_prod","name":"生产 MySQL","type":"mysql","host":"10.0.12.8","port":3306,"user":"query_user","password":"xxx","database":"bi"}}'
+cd backend
+npm start
+```
+
+Linux / macOS 使用 `export DB_CONNECTIONS='...'`。Hive 连接可使用扁平的 `username/password`，也可使用嵌套 `auth: { username, password }`。修改连接配置后需要重启后端。
 
 修改后端端口时，需要同步修改 `frontend/src/services/api.js` 中的 `baseURL`（以及 `backend/routes/user.js` 中的模拟 `role_bind_host` 返回值）。
 
 ## 使用说明
 
-1. 在右上角选择数据源（`MySQL` 或 `Hive`）；顶部「数据源」按钮可收起/展开左侧资源树，「AI 助手」按钮可收起/展开右侧面板，拖动面板边缘可调整宽度。
+1. 在右上角选择已注册的连接实例（如本地 / 远程 MySQL、Hive）；切换连接会重新加载资源树。顶部「数据源」按钮可收起/展开左侧资源树，「AI 助手」按钮可收起/展开右侧面板，拖动面板边缘可调整宽度。
 2. 左侧资源树双击数据库可展开；双击表名会在编辑器追加一条全字段 `SELECT`，并把该表加入 AI 上下文。
 3. 在编辑器中编写 SQL：
    - 选中文本后执行：仅运行选中内容；
@@ -171,7 +185,8 @@ npm run build
 
 | 模块   | 方法       | 路径                                                     | 说明                                                                              |
 |------|----------|--------------------------------------------------------|---------------------------------------------------------------------------------|
-| 元数据  | GET      | `/rest/table/showDatabases/:datasource`                | 获取数据库列表                                                                         |
+| 连接   | GET      | `/rest/connections`                                    | 获取可用连接列表（`id/name/type`）                                                       |
+| 元数据  | GET      | `/rest/table/showDatabases/:datasource`                | 获取数据库列表，路径参数实际为连接 ID                                                           |
 | 元数据  | GET      | `/rest/table/showTables/:datasource/:database`         | 获取表列表                                                                           |
 | 元数据  | GET      | `/rest/table/showColumns/:datasource/:database/:table` | 获取字段列表                                                                          |
 | 元数据  | GET      | `/rest/table/full-metadata/:datasource`                | 获取完整元数据（5 分钟缓存）                                                                 |
@@ -218,13 +233,14 @@ npm run build
 - Hive 每次查询都会新建连接与会话，尚未复用。
 - 元数据缓存 5 分钟，期间可能无法立即看到数据库结构变更。
 - 登录、SQL 收藏、引擎角色目前都是内存 mock；登录 token 保存在后端内存中，进程重启后失效，权限校验尚未接入真实业务体系。
-- 前端提交时 `execMode` 等字段硬编码为 `HIVE`；后端实际根据 `datasource` 选择 MySQL 或 Hive 执行器。
+- 前端提交时 `execMode` 等字段仍硬编码为 `HIVE`；后端实际根据 `connectionId` 对应的连接类型选择 MySQL 或 Hive 执行器。
+- 连接列表不支持前端动态新增 / 编辑；修改连接需要调整配置文件或环境变量并重启后端。
 - `/history` 页面仅为占位；CSV 导出只有后端接口，前端尚未接入下载按钮。
 - CORS 当前允许任意来源携带凭证，生产环境应收紧。
 - 语音输入依赖浏览器实现，不同浏览器 / 系统表现不一致。
 - 后端未托管前端构建产物，前后端需分别部署。
 
-更多待办与规划见 [todo.MD](todo.MD)，包括查询队列、SQL 语法检查、错误日志、查询历史、收藏夹、数据源配置、CSV 导出界面和真实登录权限管理等。
+更多待办与规划见 [todo.MD](todo.MD)，包括查询队列、SQL 语法检查、错误日志、查询历史、收藏夹、数据源管理界面、CSV 导出界面和真实登录权限管理等。
 
 ## License
 

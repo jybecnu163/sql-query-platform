@@ -1,21 +1,23 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { executeHiveQuery, executeMySQLQuery } = require('../config/db');
+const { getConnectionType, resolveConnectionId } = require('../config/connections');
 const router = express.Router();
 const json2csv = require('json2csv').parse; // 需要安装: npm install json2csv
 const tasks = new Map();
 
 router.post('/submit', async (req, res) => {
-  const { hql, datasource, execMode, roleName, isPersonal } = req.body;
+  const { hql, datasource, connectionId, database, execMode, roleName, isPersonal } = req.body;
   const queryId = Math.floor(Math.random() * 10000);
 
-  // 根据数据源选择执行器
-  let executeFunc;
-  if (datasource === 'hive') {
-    executeFunc = executeHiveQuery;
-  } else {
-    executeFunc = executeMySQLQuery;
+  // 兼容旧前端：未提供 connectionId 时回退到 datasource
+  const resolvedConnectionId = resolveConnectionId(connectionId || datasource);
+  const connectionType = getConnectionType(resolvedConnectionId);
+  if (!connectionType) {
+    return res.status(400).json({ success: false, message: `未知数据库连接: ${resolvedConnectionId}` });
   }
+
+  const executeFunc = connectionType === 'hive' ? executeHiveQuery : executeMySQLQuery;
 
   // 存储任务初始状态
   tasks.set(queryId, {
@@ -23,11 +25,14 @@ router.post('/submit', async (req, res) => {
     sql: hql,
     startTime: new Date(),
     log: [],
-    datasource
+    connectionId: resolvedConnectionId,
+    connectionType,
+    database,
+    datasource: resolvedConnectionId
   });
 
   // 异步执行真实查询
-  executeFunc(hql).then(result => {
+  executeFunc(hql, database, resolvedConnectionId).then(result => {
     // 模拟查询时间耗时10s
   setTimeout(() => { console.log("This is the final function") }, 5000);
 
@@ -69,7 +74,7 @@ router.post('/submit', async (req, res) => {
       task.resultData = rowsData;
       task.columnNames = columnNames;
       task.log = [
-        `Query executed on ${datasource} successfully`,
+        `Query executed on ${resolvedConnectionId} (${connectionType}) successfully`,
         `Returned ${rowsData.length} rows`
       ];
       console.log(`[Task ${queryId}] columnNames:`, columnNames);

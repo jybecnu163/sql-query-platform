@@ -18,6 +18,8 @@ const EDITOR_CHROME_HEIGHT = 130;
 
 const SQLEditor = ({ height = 320 }) => {
     const datasource = useSelector(state => state.data.datasource);
+    const connections = useSelector(state => state.data.connections);
+    const connectionLabel = connections.find(item => item.id === datasource)?.name || datasource;
     const dispatch = useDispatch();
     const activeIndex = useSelector(state => state.main.activeIndex);
     const sql = useSelector(state => state.main.querys[activeIndex]?.sql || '');
@@ -65,6 +67,7 @@ const SQLEditor = ({ height = 320 }) => {
                 execMode: 'HIVE',
                 roleName: 'default',
                 isPersonal: false,
+                connectionId: datasource,
                 datasource
             });
             if (res.data.success) {
@@ -388,7 +391,7 @@ const SQLEditor = ({ height = 320 }) => {
                     <Typography variant="subtitle1" sx={{fontWeight: 700, lineHeight: 1.2}}>SQL 编辑器</Typography>
                     <Typography variant="caption" color="text.secondary">支持选中语句 / 光标所在语句执行</Typography>
                 </Box>
-                <Chip label={datasource.toUpperCase()} size="small" variant="outlined" color="primary" sx={{height: 22, fontSize: 11}} />
+                <Chip label={connectionLabel} size="small" variant="outlined" color="primary" sx={{height: 22, fontSize: 11}} />
             </Box>
 
             <Box sx={{

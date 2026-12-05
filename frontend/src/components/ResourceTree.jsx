@@ -14,6 +14,8 @@ import { setFullMetadata, setColumnsData, clearTablesData } from '../store/slice
 const ResourceTree = () => {
   const dispatch = useDispatch();
   const datasource = useSelector(state => state.data.datasource);
+  const connections = useSelector(state => state.data.connections);
+  const connectionLabel = connections.find(item => item.id === datasource)?.name || datasource;
   const databases = useSelector(state => state.data.elementData);
   const tablesData = useSelector(state => state.data.tablesData);
   const columnsData = useSelector(state => state.data.columnsData);
@@ -128,7 +130,7 @@ const ResourceTree = () => {
             <Typography variant="caption" color="text.secondary">双击表名生成 SELECT</Typography>
           </Box>
           <Chip
-            label={datasource.toUpperCase()}
+            label={connectionLabel}
             size="small"
             color="primary"
             variant="outlined"
